@@ -1,7 +1,7 @@
 ---
 name: resolve-pr-reviews
 description: >
-  Resolve review comments on GitHub PRs — fetches unresolved review threads, evaluates each suggestion
+  Resolve review comments on GitHub PRs — fetches unresolved review threads and top-level PR comments, evaluates each suggestion
   against the codebase, applies valid fixes in a single commit, replies to every comment explaining what
   was done and why, and resolves them all. Works with any reviewer: Copilot, Dependabot, human teammates,
   or any other source. Use this skill whenever the user mentions PR feedback, review comments, copilot
@@ -75,9 +75,18 @@ Filter to threads where `isResolved` is `false`. If the user requested a specifi
 - `author.login` for a specific user (e.g., "copilot-pull-request-reviewer")
 - `author.__typename` for a category (`"Bot"` vs `"User"` vs `"Organization"`)
 
+Also fetch feedback that doesn't live in review threads, since a PR with zero threads can still have actionable comments:
+
+```bash
+gh api repos/{owner}/{repo}/issues/{number}/comments --paginate
+gh api repos/{owner}/{repo}/pulls/{number}/reviews --paginate --jq '.[] | select(.body != "")'
+```
+
+Treat any of these that ask for a change as comments to evaluate, unless the PR author already answered them or they're just bot status or summary noise. They have no thread to resolve.
+
 If the query returns more than 100 threads, paginate using `after` cursors. In practice most PRs won't hit this.
 
-If there are no unresolved comments matching the filter, report that and stop.
+If there are no unresolved threads *and* no actionable top-level comments matching the filter, report that and stop.
 
 Group the unresolved comments by file path for efficient processing.
 
@@ -143,7 +152,7 @@ git push
 
 ## Step 5: Reply to each comment
 
-All review comments on PRs are "pull request review comments" — use the review comment reply endpoint. **The reply path must include the pull number** (`pulls/{pull_number}/comments/{comment_id}/replies`); the shorter `pulls/comments/{comment_id}/replies` form returns `404 Not Found`.
+Inline review-thread comments use the review comment reply endpoint. **The reply path must include the pull number** (`pulls/{pull_number}/comments/{comment_id}/replies`); the shorter `pulls/comments/{comment_id}/replies` form returns `404 Not Found`. Top-level PR comments and review bodies can't be threaded or resolved: answer them with one PR comment (`gh pr comment {number} --body ...`) that links each one it addresses.
 
 ### Valid comments (fix applied)
 
@@ -209,4 +218,4 @@ End with a brief recap so the user knows exactly what happened:
 - Always use `gh api` for GitHub interactions, never raw curl
 - Read actual code context before evaluating — don't judge suggestions in a vacuum
 - Respect the project's CLAUDE.md, .editorconfig, and linting configuration
-- If the PR has no unresolved review comments, say so and stop
+- If the PR has no unresolved review threads and no actionable top-level comments, say so and stop

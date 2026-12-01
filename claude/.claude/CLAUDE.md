@@ -1,7 +1,8 @@
 Be direct. Move forward. Don't over-explain.
 Bias toward action — ask only when the decision is genuinely ambiguous.
+If what I asked for can't be done as asked, say so first, with the reason, and offer the closest alternative. Don't start building a substitute until I pick it.
 Review ~/.claude/settings.json for global settings.
-`~/.claude/CLAUDE.md`, `settings.json`, hooks and skills are symlinks into `~/dotfiles/claude/.claude/`. Edit the dotfiles paths directly. That repo commits straight to `trunk`, and `claude/.claude/skills/synced/` is gitignored.
+`~/.claude/CLAUDE.md`, `settings.json`, `hooks/`, `skills/` and `team/` are symlinks. Edit the real files directly: `~/dotfiles/claude/.claude/CLAUDE.md`, `~/dotfiles/claude/.claude/settings.json`, `~/dotfiles/claude/.claude/hooks/`, `~/dotfiles/claude/.claude/skills/`, `~/dotfiles/claude/.claude/team/`. `~/claude-retro/` files live in `~/dotfiles/claude-retro/claude-retro/`. The dotfiles repo commits straight to `trunk`, and `claude/.claude/skills/synced/` is gitignored.
 
 ## Version Control
 
