@@ -36,3 +36,9 @@
 	path = ~/.gitconfig-a8c
 [includeIf "hasconfig:remote.*.url:https://github.a8c.com/**"]
 	path = ~/.gitconfig-a8c
+[credential "https://github.com"]
+	helper = 
+	helper = !/opt/homebrew/bin/gh auth git-credential
+[credential "https://gist.github.com"]
+	helper = 
+	helper = !/opt/homebrew/bin/gh auth git-credential
