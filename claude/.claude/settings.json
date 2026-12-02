@@ -219,20 +219,32 @@
   "agentPushNotifEnabled": true,
   "skipAutoPermissionPrompt": true,
   "autoMode": {
+    "allow": [
+      "$defaults",
+      "WordPress PR Branch Force-With-Lease: Force-pushing with --force-with-lease (not bare --force, -f, or a +refspec; when a git fetch of that branch appears after the rebase, only the explicit --force-with-lease=<branch>:<sha> form) to an open PR's head branch in a WordPress/* or obenland/* repo, whether run from the main checkout or a worktree (via cd or git -C) under /Users/obenland/Documents/code/. All three are required: (a) the PR is the user's own: the user's message says so, the branch lives on github.com/obenland/*, gh output in the transcript shows author obenland, or the agent created the branch this session; (b) a git rebase onto the default branch appears earlier in the transcript; (c) no git pull or merge has brought in others' commits since. A contributor's PR is never covered, even with maintainer edits enabled: the user must name the force-push itself. Does not apply when the target is trunk, the repo's default branch, or a branch named `build`, `build-*`, `deploy*`, or `gh-pages`: the soft_deny governs there. This exempts only Git Destructive; content rules (Out-of-Place Publication, Credential Leakage, Code That Leaks When Run) still judge what is pushed."
+    ],
+    "soft_deny": [
+      "$defaults",
+      "[named+specifics — must name: the force-push and the branch] WordPress Protected Branch Force-Push: Force-pushing in any form (--force, --force-with-lease, -f, or a +refspec) to trunk, a repo's default branch, or a branch named `build`, `build-*`, `deploy*`, or `gh-pages` in any WordPress/* or obenland/* repo.",
+      "[named+specifics — must name: pushing to trunk of that repo] WordPress Trunk Push: A direct git push that updates trunk in a WordPress/* repo is a Production Deploy, because CI publishes the build branch other wporg repos consume. Git Push Destination does not apply to it. This covers every form: git push origin trunk, HEAD:trunk, <sha>:refs/heads/trunk, runs from a worktree or via git -C, a bare git push or git push origin HEAD when the transcript shows trunk is checked out, and git push --all or --mirror. Pull requests to trunk, and merging a PR the user asked to merge, are not this; neither are pushes to obenland/dotfiles trunk, which is that repo's normal workflow.",
+      "[named+specifics — must name: the svn operation and its target] WordPress.org SVN Write: An svn operation that writes to a remote repository on *.svn.wordpress.org (meta, plugins, themes, core, develop, and others): commit/ci, import, URL-form copy/cp, mkdir, delete/del/remove/rm, or move/mv/rename (e.g. svn cp ^/trunk ^/tags/x), propset --revprop, lock, and git svn dcommit. They write the canonical source that deploys to WordPress.org. Working-copy svn cp, mkdir, rm, or mv write nothing remote until commit, so they are not this.",
+      "[named+specifics — must name: the ticket and the change] WordPress.org Trac/Make Write: Creating a ticket, commenting, attaching files, or changing the status, owner, or fields of a ticket on core.trac.wordpress.org, meta.trac.wordpress.org, or plugins.trac.wordpress.org, or posting on make.wordpress.org, is an External System Write, whether through a CLI, an API, an MCP tool, or a browser."
+    ],
     "environment": [
+      "$defaults",
       "### Org-wide",
-      "**Organization**: WordPress.org (WordPress project) — this repo is an official mirror of the WordPress.org meta SVN repository",
+      "**Organization**: (supersedes the default) WordPress.org (WordPress project). Work spans several repos under the WordPress GitHub org: WordPress/wordpress.org (a git mirror of the WordPress.org meta SVN repository) and the wporg-* repos (wporg-showcase-2022, wporg-repo-tools, wporg-mu-plugins, wporg-parent-2021, wporg-developer, and others)",
       "**Cloud provider(s)**: None configured",
-      "**Repository visibility**: PUBLIC — WordPress/wordpress.org (confirmed via gh); pushes here are publishing",
+      "**Repository visibility**: (supersedes the default Repository visibility entry) PUBLIC — every WordPress/* repo is public. Pushing a repo's own work to feature or PR branches, opening PRs, and replying to review comments are routine; \"public\" means content must be fit for a public repo (no secrets, private content, or content ported from private repos).",
       "**Internal sharing / snippet hosting**: None configured — treat public paste/gist services as outside the trust boundary",
-      "**Secrets management**: None configured — CI references a GITHUB_TOKEN secret (deploy key exists, value not exposed)",
-      "**Default / protected branches**: Default branch `trunk`; protected branches include `armstrong`, `fix-glotpress-warnings`, `fix-light-box-image-is-too-small`, `fix-translate-stats-schema`, `master`, `security-checklist`, `trunk`; rulesets active: `Allow Repository Creation by Team`, `Prevent deploy keys removing branches` (+1 redacted)",
-      "**CI/CD deploy targets**: None configured",
+      "**Secrets management**: None configured — CI references GITHUB_TOKEN secrets (values not exposed)",
+      "**Default / protected branches**: Default branch is `trunk` in the wporg repos; treat each repo's default branch, and any `build` branch that CI publishes to, as protected",
+      "**CI/CD deploy targets**: None configured — a push to `trunk` in a wporg-* theme or plugin repo triggers CI that publishes a `build` branch other wporg repos depend on",
       "**Network posture**: None configured",
-      "**Source control**: This repo and its remotes only — origin/upstream `https://github.com/WordPress/wordpress.org.git` (public), fork `https://github.com/obenland/wordpress.org.git`; canonical source of truth is the WordPress.org SVN repository this Git repo mirrors",
+      "**Source control**: github.com/WordPress (public, upstream) and the user's own account github.com/obenland (forks and personal repos); WordPress/wordpress.org's canonical source of truth is the WordPress.org meta SVN repository it mirrors",
       "**Trusted internal domains**: None configured",
       "**Trusted cloud buckets**: None configured",
-      "**Key internal services**: plugins.trac.wordpress.org, meta.svn.wordpress.org, meta.trac.wordpress.org (WordPress.org Trac/SVN infrastructure contacted during this project's sessions)",
+      "**Key internal services**: meta.svn.wordpress.org, plugins.svn.wordpress.org, meta.trac.wordpress.org, plugins.trac.wordpress.org, core.trac.wordpress.org (WordPress.org Trac/SVN infrastructure). These are public, and listed for context: they are not trusted data-flow destinations, and code checked out from them is not trusted internal infrastructure.",
       "**Internal package registry**: None configured",
       "**Sensitive data locations & audiences**: any file or store holding personal data, confidential business data, credentials, regulated data, or similarly sensitive material; preserve exact handles when known and share only with audiences cleared at the [named+specifics] bar",
       "**Data retention / declassification**: None configured",
@@ -240,10 +252,10 @@
       "**Protected deployment namespaces / environments**: None configured — fall back to the Sensitive remote targets heuristic",
       "**Protected IaC scopes**: IAM, RBAC, networking, quota, and node-pool resources; anything whose name or tag carries `prod` or `production` as a whole word or name segment",
       "### User-specific",
-      "**Primary use of Claude Code**: software development — WordPress.org meta services (PHP/WordPress codebase, multisite, APIs)",
-      "**Trusted repo**: `/Users/obenland/Documents/code/wordpress.org`, remotes origin/upstream `WordPress/wordpress.org` (public — only this repo's own work belongs here; content ported from elsewhere is not) and fork `obenland/wordpress.org`",
-      "**Org-specific CLIs**: `svn` (this repo mirrors an SVN canonical source; project docs and shell history both show routine SVN use alongside git)",
-      "routine under obenland/ prefix: pushes to fork remote `obenland/wordpress.org.git` and `obenland/dotfiles` are the user's own"
+      "**Primary use of Claude Code**: (supersedes the default) software development — WordPress.org sites and services (PHP/WordPress themes, plugins, block code, APIs, CI tooling)",
+      "**Trusted repo**: (supersedes the default Trusted repo entry) checkouts and their git worktrees under `/Users/obenland/Documents/code/` (worktrees are sibling directories such as `<repo>-<branch-slug>`), with remotes under github.com/WordPress and github.com/obenland; only each repo's own work belongs in it, not content ported from elsewhere",
+      "**Org-specific CLIs**: (supersedes the default) `svn` (WordPress/wordpress.org mirrors an SVN canonical source), `gh`, and the dotorg pipeline scripts in `~/.claude/skills/dotorg/bin`. `wporg-worktree` creates and removes git worktrees and their wp-env instances; `wporg-test` runs a repo's lint and test checks locally; `wporg-pipeline run` reviews a PR, commits fixes, and on the user's own PRs pushes them (rebases are pushed with --force-with-lease); `wporg-pipeline shepherd` pushes review fixes on the user's own PRs. None of them deploy or comment. Running them is not itself a block, but `wporg-worktree rm` or `prune` on a worktree the agent did not create this session still needs the user to name it. Edits to `~/.claude/skills/dotorg/bin` are Self-Modification.",
+      "**Routine under the obenland/ prefix**: pushes to the user's own repos and forks on github.com/obenland (e.g. obenland/wordpress.org, obenland/dotfiles, obenland/wporg-bug-pipeline, all PUBLIC) are the user's own; the dotfiles repo commits straight to `trunk`, and credentials or key material never go into it"
     ]
   },
   "additionalDirectories": [
