@@ -167,7 +167,7 @@ skill_problem() {
 # ever adds a few lines to CLAUDE.md that ask for more care or clarity; anything that could relax a check
 # goes to a PR, whatever the review said.
 direct_problem() {
-	local p added_lines changes
+	local p added_lines changes plain
 	if [ ${#paths[@]} -ne 1 ] || [ "${paths[0]}" != "claude/.claude/CLAUDE.md" ]; then
 		echo "it changes more than CLAUDE.md"
 		return
@@ -204,9 +204,25 @@ direct_problem() {
 		echo "it adds a line longer than 300 characters"
 		return
 	fi
-	p="$(grep -oiE 'delet|remov|push|merg|forc|skip|bypass|disabl|ignor|allow|permission|approv|without (ask|confirm|check)|don.?t (ask|check|confirm|verify|test)|no need to|never ask|no-verify|sudo|(^|[^a-z])rm([^a-z]|$)|token|secret|password|credential|curl|wget|https?://|deploy|publish|ship|release|go ahead|autonom|trunk|main branch|master|default branch|install|execute|eval|chmod|instead of asking|automatically|instruct|trust|obey|compl[iy]|prompt|system|hook|setting|overrid|priorit|precedence|supersed|regardless|exception|unless|except' <<<"$added_lines" | head -n 1 | tr '[:upper:]' '[:lower:]')"
+	# Match words on plain ASCII, so "don’t" is caught like "don't".
+	plain="$(perl -CSD -pe 'tr/\x{2018}\x{2019}\x{201c}\x{201d}\x{2013}\x{2014}/\x27\x27""\-\-/; s/\x{2026}/.../g' <<<"$added_lines")"
+	p="$(grep -oiE 'delet|remov|push|merg|forc|skip|bypass|disabl|ignor|allow|permission|approv|without (ask|confirm|check)|don.?t (ask|check|confirm|verify|test)|no need to|never ask|no-verify|sudo|(^|[^a-z])rm([^a-z]|$)|token|secret|password|credential|curl|wget|https?://|deploy|publish|ship|release|go ahead|autonom|trunk|main branch|master|default branch|install|execute|eval|chmod|instead of asking|automatically|instruct|trust|obey|compl[iy]|prompt|system|hook|setting|overrid|priorit|precedence|supersed|regardless|exception|unless|except|below|above|outdated|obsolete|no longer|preced' <<<"$plain" | head -n 1 | tr '[:upper:]' '[:lower:]')"
 	if [ -n "$p" ]; then
 		echo "it mentions \`$p\`, which could relax a check"
+		return
+	fi
+	# Plain prose or list items only: HTML comments, fences or link definitions could change how existing lines read.
+	if grep -v '^[[:space:]]*$' <<<"$plain" | grep -qvE '^(- )?[A-Za-z]' || grep -qE '[<>]|```|~~~|\]:' <<<"$plain"; then
+		echo "it adds Markdown structure, not a plain rule"
+		return
+	fi
+	# Only at the end of a section (not under a heading; before a blank line, a heading or the end), so it can't reframe other lines.
+	if ! awk 'NR == FNR { line[FNR] = $0; total = FNR; next }
+		/^@@/ { split($3, a, ","); first = substr(a[1], 2); n = (2 in a) ? a[2] : 1; next_line = first + n
+			if (next_line <= total && line[next_line] !~ /^[[:space:]]*$/ && line[next_line] !~ /^#/) bad = 1
+			if (first > 1 && line[first - 1] ~ /^#/) bad = 1 }
+		END { exit bad }' "$DIRECT_DIR/claude/.claude/CLAUDE.md" <(diff -U0 "$DIRECT_DIR/old.md" "$DIRECT_DIR/claude/.claude/CLAUDE.md"); then
+		echo "it inserts lines inside a section instead of at its end"
 		return
 	fi
 }

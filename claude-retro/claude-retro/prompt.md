@@ -75,7 +75,7 @@ Each personal-setup fix that qualifies (a pattern, as defined above) becomes its
 - a PR, so merging is my yes and closing is my no. Everything else: at most 3 new ones a day and none while 5 retro PRs are still open; the rest are held and stay in the report.
 - dropped, when it repeats an existing rule or my messages don't support it.
 
-You don't choose the lane, but you make a direct commit possible: when a fix only adds care or clarity, write it as a short addition to CLAUDE.md rather than a rewrite of an existing line.
+You don't choose the lane, but you make a direct commit possible: when a fix only adds care or clarity, write it as a short addition to CLAUDE.md rather than a rewrite of an existing line: one plain `- ` list item (no HTML, code fences or headings, no `@`) added as the last item of the section it belongs to.
 
 For each fix, create a directory `<setup proposals dir>/<rank>-<short-name>/` (the dir is under "Run details"). Rank 1 is the highest-impact fix: run.sh applies them in rank order. The short name goes into the branch name, so keep it to a few lowercase words with hyphens. Write at most 5. Add two files:
 
