@@ -33,6 +33,7 @@ Review ~/.claude/settings.json for global settings.
 ## Standards
 
 - WordPress coding standards. Follow each project's `.editorconfig`.
+- Prose and user-facing string content use typographic quotes and apostrophes (’ “ ”), never straight ones: UI text, emails, readmes, docs and handbook prose. Keep source-code delimiters, code comments, docblocks, inline/fenced code and literal command or configuration examples straight.
 - New PHP files (including tests) must pass `phpcs` against the repo's phpcs config (phpcs.xml.dist or similar; the WordPress standard only as fallback) with zero errors *and* zero warnings, and must declare `declare( strict_types = 1 );` after the file docblock. Give everything they define explicit parameter and return types. Don't retrofit either onto pre-existing files.
 - Comment style (PHP, JS, SCSS/CSS, including tests). Prefer a single-line comment; only go multi-line if one line truly can't carry it:
   - Inline/in-body comments only when the code can't speak for itself — a constraint, a non-obvious "why", or a gotcha worth flagging. Never to restate what the code does. When one is warranted, distill it to its essence — one line wherever possible. (Docblocks below stay required regardless.)
