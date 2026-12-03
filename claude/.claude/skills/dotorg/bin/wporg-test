@@ -207,6 +207,10 @@ if [[ $WPORG_REPO_NAME != wordpress.org ]]; then
 	fi
 	if [[ -z $keep && -f $wt/.wp-env.json && -d $wt/node_modules ]]; then
 		(cd "$wt" && WP_ENV_PORT=$port WP_ENV_TESTS_PORT=$tests_port npx wp-env stop >/dev/null 2>&1) || true
+		# Repos like wporg-two-factor give PHPUnit its own wp-env config, started on the tests port.
+		if [[ -f $wt/.wp-env.test.json ]]; then
+			(cd "$wt" && WP_ENV_PORT=$tests_port npx wp-env --config=.wp-env.test.json stop >/dev/null 2>&1) || true
+		fi
 	fi
 	finish
 fi
