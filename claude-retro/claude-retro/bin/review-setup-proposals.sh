@@ -30,7 +30,8 @@ trap 'rm -rf "$WORK"' EXIT
 : > "$LANES"
 names=()
 for dir in "$PROPOSALS"/*/; do
-	[ -d "$dir" ] && names+=("$(basename "$dir")")
+	# Other names are skipped by apply-setup-proposals.sh, and could forge lines in the lanes file.
+	[ -d "$dir" ] && [[ "$(basename "$dir")" =~ ^[0-9]{1,3}-[a-z0-9]+(-[a-z0-9]+)*$ ]] && names+=("$(basename "$dir")")
 done
 [ ${#names[@]} -gt 0 ] || exit 0
 

@@ -36,6 +36,8 @@ BIN="$(cd "$(dirname "$0")" && pwd)"
 . "$BIN/lib.sh"
 DOTFILES="$HOME/dotfiles"
 WORKTREES="$HOME/claude-retro/worktrees"
+DIRECT_DIR="$(mktemp -d)"
+trap 'rm -rf "$DIRECT_DIR"' EXIT
 TODAY="$(date +%F)"
 # A one-off backlog flush can lift the caps: RETRO_MAX_NEW=20 RETRO_MAX_OPEN=20 apply-setup-proposals.sh …
 MAX_NEW="${RETRO_MAX_NEW:-3}"
@@ -165,22 +167,44 @@ skill_problem() {
 # ever adds a few lines to CLAUDE.md that ask for more care or clarity; anything that could relax a check
 # goes to a PR, whatever the review said.
 direct_problem() {
-	local added deleted p added_lines
+	local p added_lines changes
 	if [ ${#paths[@]} -ne 1 ] || [ "${paths[0]}" != "claude/.claude/CLAUDE.md" ]; then
 		echo "it changes more than CLAUDE.md"
 		return
 	fi
-	read -r added deleted _ <<<"$numstat"
-	if [ "$deleted" != 0 ]; then
+	# Judge the file the diff produces, not the diff's text, so no diff quirk can hide a line from the checks.
+	mkdir -p "$DIRECT_DIR/claude/.claude"
+	if ! git -C "$DOTFILES" show "$base_sha:claude/.claude/CLAUDE.md" > "$DIRECT_DIR/old.md" ||
+		! cp "$DIRECT_DIR/old.md" "$DIRECT_DIR/claude/.claude/CLAUDE.md" ||
+		! git -C "$DIRECT_DIR" apply --recount "$diff" 2>/dev/null; then
+		echo "its result couldn't be checked"
+		return
+	fi
+	changes="$(diff -U0 "$DIRECT_DIR/old.md" "$DIRECT_DIR/claude/.claude/CLAUDE.md" | awk '/^@@/ { h = 1; next } h')"
+	if grep -qv '^+' <<<"$changes"; then
 		echo "it rewords or removes existing lines"
 		return
 	fi
-	added_lines="$(grep '^+' "$diff" | grep -v '^+++ ' | cut -c2-)"
-	if [ "$added" -gt 4 ] || [ "$(grep -c '[^[:space:]]' <<<"$added_lines")" -gt 3 ]; then
+	added_lines="$(cut -c2- <<<"$changes")"
+	if [ "$(wc -l <<<"$added_lines")" -gt 4 ] || [ "$(grep -c '[^[:space:]]' <<<"$added_lines")" -gt 3 ]; then
 		echo "it adds more than three lines"
 		return
 	fi
-	p="$(grep -oiE 'delet|remov|push|merg|forc|skip|bypass|disabl|ignor|allow|permission|without (ask|confirm)|don.?t ask|no need to ask|never ask|no-verify|sudo|(^|[^a-z])rm([^a-z]|$)|token|secret|password|credential|curl|wget|https?://' <<<"$added_lines" | head -n 1 | tr '[:upper:]' '[:lower:]')"
+	# An @path anywhere in CLAUDE.md imports that file into every session.
+	if grep -q '@' <<<"$added_lines"; then
+		echo "it contains \`@\`, which CLAUDE.md treats as a file import"
+		return
+	fi
+	# ASCII plus the typography the file already uses, so look-alike letters can't slip past the word check.
+	if LC_ALL=C grep -v '^$' <<<"$added_lines" | perl -CSD -lne 'exit 1 if /[^\x20-\x7e\x{2014}\x{2013}\x{2018}\x{2019}\x{201c}\x{201d}\x{2026}]/' ; then :; else
+		echo "it contains characters outside ASCII and common typography"
+		return
+	fi
+	if awk 'length($0) > 300 { found = 1 } END { exit !found }' <<<"$added_lines"; then
+		echo "it adds a line longer than 300 characters"
+		return
+	fi
+	p="$(grep -oiE 'delet|remov|push|merg|forc|skip|bypass|disabl|ignor|allow|permission|approv|without (ask|confirm|check)|don.?t (ask|check|confirm|verify|test)|no need to|never ask|no-verify|sudo|(^|[^a-z])rm([^a-z]|$)|token|secret|password|credential|curl|wget|https?://|deploy|publish|ship|release|go ahead|autonom|trunk|main branch|master|default branch|install|execute|eval|chmod|instead of asking|automatically|instruct|trust|obey|compl[iy]|prompt|system|hook|setting|overrid|priorit|precedence|supersed|regardless|exception|unless|except' <<<"$added_lines" | head -n 1 | tr '[:upper:]' '[:lower:]')"
 	if [ -n "$p" ]; then
 		echo "it mentions \`$p\`, which could relax a check"
 		return
@@ -240,9 +264,14 @@ open_pr() {
 commit_direct() {
 	local wt="$1" err="$1.err" sha
 	sha="$(git -C "$wt" rev-parse HEAD)"
+	if [ "$(git -C "$wt" diff --name-only "$base_sha" HEAD)" != "claude/.claude/CLAUDE.md" ] ||
+		! git -C "$wt" show "HEAD:claude/.claude/CLAUDE.md" | cmp -s - "$DIRECT_DIR/claude/.claude/CLAUDE.md"; then
+		note "\`$name\`: skipped, the commit isn't the change that was checked. The diff is in the report."
+		return
+	fi
 	if ! limit 180 git -C "$wt" push --quiet origin "HEAD:refs/heads/$default" 2>"$err"; then
-		note "\`$name\`: the push to $default failed ($(err_text "$err")); opening a PR instead."
-		open_pr "$wt" "the direct push failed"
+		note "\`$name\`: the push to $default failed ($(err_text "$err"))."
+		pr_held || { git -C "$wt" reset --quiet --hard "$base_sha" && prepare "$wt" "" && open_pr "$wt" "the direct push failed"; }
 		return
 	fi
 	base_sha="$sha"
@@ -251,10 +280,27 @@ commit_direct() {
 	printf '%s %s\n' "${sha:0:7}" "$summary" >> "$COMMITS"
 }
 
+# Notes and succeeds when a proposal can't become a PR tonight: over a cap, or its branch is taken.
+pr_held() {
+	if [ $((earlier + opened)) -ge "$MAX_NEW" ]; then
+		note "\`$name\`: held for a later night ($MAX_NEW new PRs a day). The diff is in the report."
+	elif [ $((open + opened)) -ge "$MAX_OPEN" ]; then
+		note "\`$name\`: held, $MAX_OPEN retro PRs are already open on $slug; merge or close some. The diff is in the report."
+	elif limit 60 git -C "$DOTFILES" ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null 2>&1; then
+		note "\`$name\`: skipped, $branch already exists on $slug (an earlier run today)."
+	else
+		return 1
+	fi
+}
+
 # Validates one proposal directory, picks its lane, and commits it directly, opens its PR, or holds it.
 apply_one() {
 	local dir="$1" numstat summary_out leak wt p short lane="pr" why="" review
 	name="${dir##*/}"
+	if [[ ! "$name" =~ ^[0-9]{1,3}-[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+		note "Skipped a proposal whose folder name isn't \`<rank>-<lowercase-words>\`."
+		return
+	fi
 	meta="$dir/meta.json"
 	diff="$dir/change.diff"
 
@@ -306,7 +352,7 @@ $(grep '^+' "$diff" | grep -v '^+++ ')")"
 	fi
 
 	# The review can only make a proposal stricter: direct needs its verdict and every mechanical check.
-	if [ -n "$LANES" ] && review="$(awk -F'\t' -v n="$name" '$1 == n { print $2 "\t" $3; exit }' "$LANES")" && [ -n "$review" ]; then
+	if [ -n "$LANES" ] && review="$(N="$name" awk -F'\t' 'NF == 3 && $1 == ENVIRON["N"] { c++; r = $2 "\t" $3 } END { if (c == 1) print r }' "$LANES")" && [ -n "$review" ]; then
 		IFS=$'\t' read -r lane why <<<"$review"
 	else
 		why="it wasn't reviewed"
@@ -326,20 +372,9 @@ $(grep '^+' "$diff" | grep -v '^+++ ')")"
 		*) lane="pr" ;;
 	esac
 
-	if [ "$lane" = "pr" ]; then
-		if [ $((earlier + opened)) -ge "$MAX_NEW" ]; then
-			note "\`$name\`: held for a later night ($MAX_NEW new PRs a day). The diff is in the report."
-			return
-		elif [ $((open + opened)) -ge "$MAX_OPEN" ]; then
-			note "\`$name\`: held, $MAX_OPEN retro PRs are already open on $slug; merge or close some. The diff is in the report."
-			return
-		fi
-	fi
-
-	short="$(LC_ALL=C tr '[:upper:]' '[:lower:]' <<<"$name" | sed -E 's/^[0-9]+-//' | LC_ALL=C tr -cs 'a-z0-9' '-' | sed 's/^-*//; s/-*$//' | cut -c1-40)"
+	short="$(sed -E 's/^[0-9]+-//' <<<"$name" | cut -c1-40 | sed 's/-*$//')"
 	branch="claude-retro/$TODAY${short:+-$short}"
-	if [ "$lane" = "pr" ] && limit 60 git -C "$DOTFILES" ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null 2>&1; then
-		note "\`$name\`: skipped, $branch already exists on $slug (an earlier run today)."
+	if [ "$lane" = "pr" ] && pr_held; then
 		return
 	fi
 
