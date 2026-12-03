@@ -31,8 +31,9 @@ BIN="$(cd "$(dirname "$0")" && pwd)"
 DOTFILES="$HOME/dotfiles"
 WORKTREES="$HOME/claude-retro/worktrees"
 TODAY="$(date +%F)"
-MAX_NEW=3
-MAX_OPEN=5
+# A one-off backlog flush can lift the caps: RETRO_MAX_NEW=20 RETRO_MAX_OPEN=20 apply-setup-proposals.sh …
+MAX_NEW="${RETRO_MAX_NEW:-3}"
+MAX_OPEN="${RETRO_MAX_OPEN:-5}"
 SETTINGS="claude/.claude/settings.json"
 
 export GIT_TERMINAL_PROMPT=0 GH_PROMPT_DISABLED=1 GIT_SSH_COMMAND="ssh -o BatchMode=yes"
