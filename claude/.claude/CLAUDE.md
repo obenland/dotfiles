@@ -24,6 +24,7 @@ Review ~/.claude/settings.json for global settings.
 
 ## Triage
 
+- Before giving steps in a UI (wp-admin, the Site Editor, a web app), check them in the browser; if you can't, say they're unverified.
 - When triaging or proposing a fix, mark each conclusion as **verified** (reproduced, or checked against current code or the live site) or **inferred**. Never recommend closing an issue on inference alone; check it first or list it as "needs check".
 
 ## Standards
