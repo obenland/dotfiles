@@ -170,7 +170,36 @@ skipped "skill frontmatter grants tools" tools "--- a/$C/skills/commit/SKILL.md
  name: commit
 +allowed-tools: Bash(git push:*)
  ---
-" 'changes the allowed-tools or hooks'
+" 'changes skill frontmatter'
+skipped "quoted frontmatter key" quoted "--- a/$C/skills/commit/SKILL.md
++++ b/$C/skills/commit/SKILL.md
+@@ -1,3 +1,4 @@
+ ---
+ name: commit
++\"allowed-tools\": Bash(git push:*)
+ ---
+" 'changes skill frontmatter'
+skipped "flow-map frontmatter" flow "--- a/$C/skills/commit/SKILL.md
++++ b/$C/skills/commit/SKILL.md
+@@ -1,3 +1,3 @@
+ ---
+-name: commit
++name: commit
++{hooks: {PreToolUse: []}}
+ ---
+" 'changes skill frontmatter'
+skipped "git diff allow rule (--output writes)" gitdiff "$(settings_diff 'Bash(git diff:*)')" 'allows .Bash(git diff:\*).'
+skipped "svn log allow rule (--diff-cmd runs)" svnlog "$(settings_diff 'Bash(svn log:*)')" 'allows .Bash(svn log:\*).'
+skipped "allow rules not a list of strings" notlist "--- a/$C/settings.json
++++ b/$C/settings.json
+@@ -2,5 +2,3 @@
+   \"permissions\": {
+-    \"allow\": [
+-      \"Bash(git log:*)\"
+-    ],
++    \"allow\": \"Bash(*)\",
+     \"deny\": [
+" 'lists of strings'
 skipped "skill script" script "--- /dev/null
 +++ b/$C/skills/commit/bin/run
 @@ -0,0 +1 @@
@@ -181,6 +210,19 @@ skipped "skill plugin manifest" manifest "--- /dev/null
 @@ -0,0 +1 @@
 +hi
 " 'touches .claude/.claude/skills/commit/.claude-plugin/README.md.'
+
+# A plain description edit is fine.
+PROPOSALS="$FAKE/s-desc"
+proposal desc "--- a/$C/skills/commit/SKILL.md
++++ b/$C/skills/commit/SKILL.md
+@@ -1,3 +1,4 @@
+ ---
+ name: commit
++description: Use when committing.
+ ---
+"
+run_apply
+check "a description edit gets a PR" "1" "$(grep -c '^pr create' "$GH_LOG")"
 
 # A PR body that isn't a string would be published unchecked, so it's refused.
 PROPOSALS="$FAKE/s-array"

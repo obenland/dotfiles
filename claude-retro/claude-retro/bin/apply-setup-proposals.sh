@@ -85,14 +85,21 @@ settings_problem() {
 		return
 	fi
 	before="$(git -C "$wt" show "HEAD:$SETTINGS")"
+	if ! jq -e '(.permissions // {}) as $p | all("allow", "deny", "ask"; ($p[.] // []) | type == "array" and all(.[]; type == "string"))' \
+		"$wt/$SETTINGS" >/dev/null 2>&1; then
+		echo "its permission rules aren't all lists of strings"
+		return
+	fi
+	# Fail closed: if the comparison itself errors, the change is refused.
 	jq -rn --argjson o "$before" --slurpfile after "$wt/$SETTINGS" '
 		$after[0] as $n
 		| def rules($s; $k): ($s.permissions[$k] // []);
-		# Allow rules must be read-only: Read, Grep or Glob, or a Bash rule for one of a few read-only commands.
+		# Allow rules must be read-only: Read, Grep or Glob, or a Bash rule for a command with no flag that writes
+		# or runs something (so not git diff/log/show, which take --output, nor svn diff/log, which take --diff-cmd).
 		def read_only: test("^(Read|Grep|Glob)(\\([^()]+\\))?$")
 			or (test("^Bash\\([^()]+\\)$") and (.[5:-1]
 				| (test("[;&|`$<>\\n]") | not)
-				and test("^(git (log|show|diff|status|blame|rev-parse|ls-files)|gh (pr|issue|run) (view|list|diff|checks)|svn (log|diff|status|info|cat)|ls|cat|head|tail|wc|grep|jq)( |:|$)")));
+				and test("^(git (status|blame|rev-parse|ls-files)|gh (pr|issue|run) (view|list|diff|checks)|svn (status|info|cat)|ls|cat|head|tail|wc|grep|jq)( |:|$)")));
 		[
 			(if ($o | del(.permissions)) != ($n | del(.permissions)) then "it changes settings outside permissions (hooks, env, plugins or others)" else empty end),
 			(if ($o.permissions | del(.allow, .deny, .ask)) != ($n.permissions | del(.allow, .deny, .ask)) then "it changes the permission mode or directories" else empty end),
@@ -100,26 +107,30 @@ settings_problem() {
 			(if (rules($o; "ask") - rules($n; "ask")) != [] then "it removes ask rules" else empty end),
 			((rules($n; "allow") - rules($o; "allow"))[] | select(read_only | not) | "it allows `\(.)`, which is not on the read-only list")
 		] | first // empty
-	'
+	' 2>/dev/null || echo "its settings.json change couldn't be checked"
 }
 
-# Prints a Markdown file's frontmatter keys that grant tools or run commands (allowed-tools, hooks), with their values.
-granting_keys() {
-	awk 'NR == 1 { if ($0 !~ /^---[[:space:]]*$/) exit; next }
+# Prints a Markdown file's frontmatter lines (between the opening and closing ---), after a BOM or blank lines.
+frontmatter() {
+	awk 'NR == 1 { sub(/^\xef\xbb\xbf/, "") }
+		!open && /^[[:space:]]*$/ { next }
+		!open { if ($0 !~ /^---[[:space:]]*$/) exit; open = 1; next }
 		/^---[[:space:]]*$/ { exit }
-		/^[^[:space:]#]/ { grab = ($0 ~ /^(allowed[-_]tools|hooks)[[:space:]]*:/) }
-		grab' 2>/dev/null
+		{ print }' 2>/dev/null
 }
 
-# Prints why a skill change isn't allowed, or nothing. $1 is the worktree.
+# Prints why a skill change isn't allowed, or nothing. $1 is the worktree. YAML has too many ways to spell a
+# key (quotes, flow maps, anchors, merge keys) to look for the risky ones, so every frontmatter line the
+# change adds or removes must be a plain one-line name or description.
 skill_problem() {
-	local wt="$1" p
+	local wt="$1" p line
 	for p in "${paths[@]}"; do
 		[[ "$p" == claude/.claude/skills/* ]] || continue
-		if [ "$(git -C "$wt" show "HEAD:$p" 2>/dev/null | granting_keys)" != "$(granting_keys < "$wt/$p")" ]; then
-			echo "it changes the allowed-tools or hooks in \`$p\`"
+		while IFS= read -r line; do
+			[[ "$line" =~ ^[\<\>]\ (name|description|argument-hint|when_to_use):\ [^\{\[\&\*\|\>\!\'\"\%\@\`]  ]] && continue
+			echo "it changes skill frontmatter in \`$p\` beyond a plain name or description"
 			return
-		fi
+		done < <(diff <(git -C "$wt" show "HEAD:$p" 2>/dev/null | frontmatter) <(frontmatter < "$wt/$p") | grep '^[<>]')
 	done
 }
 
