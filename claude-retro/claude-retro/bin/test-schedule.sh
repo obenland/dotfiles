@@ -31,6 +31,8 @@ cat > "$FAKE/.local/bin/curl" <<'EOF'
 EOF
 printf '#!/bin/bash\nexit 1\n' > "$FAKE/.local/bin/security"
 printf '#!/bin/bash\nexit 0\n' > "$FAKE/.local/bin/osascript"
+# run.sh tries terminal-notifier first, and the real one in /opt/homebrew/bin would post.
+printf '#!/bin/bash\nexit 0\n' > "$FAKE/.local/bin/terminal-notifier"
 printf '#!/bin/bash\necho "claude must not run" >&2\nexit 1\n' > "$FAKE/.local/bin/claude"
 chmod +x "$FAKE"/.local/bin/* "$FAKE"/claude-retro/bin/* "$FAKE/claude-retro/run.sh"
 

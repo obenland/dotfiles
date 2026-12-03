@@ -6,16 +6,17 @@
 # merging is the yes and closing is the no. The headless run writes each proposal as
 # <dir>/<rank>-<name>/{meta.json,change.diff}; this script does every git and GitHub step and keeps
 # these rules whatever the model wrote:
-#   - only claude/.claude/CLAUDE.md, claude/.claude/settings.json and files in an existing or new skill
-#     under claude/.claude/skills/ change; hooks, the retro's own files and everything else stay
-#     report-only. No mode changes, renames, deletions or symlinks;
-#   - a settings.json change may only add permission rules (allow rules that aren't destructive) or
-#     remove allow rules; every other key, hooks included, must stay as it is;
-#   - the repo is public, so a PR's title, body, commit message and added lines can't carry local paths,
-#     session ids or email addresses;
+#   - only claude/.claude/CLAUDE.md, claude/.claude/settings.json and Markdown files in a skill under
+#     claude/.claude/skills/ change; hooks, skill scripts and config, the retro's own files and everything
+#     else stay report-only. No mode changes, renames, deletions or symlinks;
+#   - a settings.json change may only add deny or ask rules, add allow rules from a short list of read-only
+#     shapes, or remove allow rules; every other key, hooks included, must stay as it is;
+#   - a skill change can't add or change the allowed-tools or hooks in its frontmatter;
+#   - the repo is public, so a PR's title, body, commit message, branch name and added lines can't carry
+#     local paths, session ids or email addresses;
 #   - each change lands in a new detached worktree from the remote default branch and is pushed to a new
-#     claude-retro/ branch, never to the default branch and never forced; at most MAX_NEW PRs a night,
-#     and none while MAX_OPEN retro PRs are still open;
+#     claude-retro/ branch, never to the default branch and never forced; at most MAX_NEW PRs a day, counted
+#     from today's claude-retro/ branches, and none while MAX_OPEN retro PRs are still open;
 #   - nothing is merged, and the worktree is removed.
 # PR links and skipped proposals go at the top of the report; PR URLs also go to the PR list file.
 
@@ -57,8 +58,8 @@ allowed_path() {
 	case "$1" in
 		/* | *..* | *" => "*) return 1 ;;
 		claude/.claude/CLAUDE.md | "$SETTINGS") return 0 ;;
-		claude/.claude/skills/synced/*) return 1 ;;
-		claude/.claude/skills/?*/?*) return 0 ;;
+		claude/.claude/skills/synced/* | */.claude-plugin/*) return 1 ;;
+		claude/.claude/skills/?*/?*.md) return 0 ;;
 	esac
 	return 1
 }
@@ -66,10 +67,13 @@ allowed_path() {
 # Prints what in public text could identify my machine or sessions, or nothing.
 leaks() {
 	{
-		grep -oE '/(Users|home)/[^/ ]+|~/claude-retro|\.claude/projects' <<<"$1"
-		grep -oE '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z.]{2,}' <<<"$1"
-		# Session ids: full UUIDs, or the 8-character hex prefixes reports use (with a digit, so words don't count).
-		grep -oiE '\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-|\b[0-9a-f]{8}\b' <<<"$1" | grep '[0-9]'
+		grep -oE '/(Users|home)/[^/ ]+|\.claude/projects' <<<"$1"
+		# Home paths name local projects; hidden folders, dotfiles and the retro itself are generic.
+		# shellcheck disable=SC2016 # a literal $HOME in the text
+		grep -oE "(~|\\\$HOME)/[^ )\`\"']*" <<<"$1" | grep -vE '^(~|\$HOME)/(\.|dotfiles(/|$)|claude-retro(/|$))'
+		grep -oE '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z.]{2,}' <<<"$1" | grep -vxE 'git@github\.com|noreply@anthropic\.com'
+		# Session ids: full UUIDs, or the 8-character hex prefixes reports use (a digit and a letter, so words and dates don't count).
+		grep -oiE '\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-|\b[0-9a-f]{8}\b' <<<"$1" | grep '[0-9]' | grep -i '[a-f]'
 	} | head -n 1
 }
 
@@ -84,17 +88,39 @@ settings_problem() {
 	jq -rn --argjson o "$before" --slurpfile after "$wt/$SETTINGS" '
 		$after[0] as $n
 		| def rules($s; $k): ($s.permissions[$k] // []);
-		def risky: test("^\\s*(Bash|Write|Edit|MultiEdit|NotebookEdit|WebFetch|Agent|Task)\\s*$")
-			or test("\\((\\*|:\\*|\\*\\*)?\\)$")
-			or test("(^|[^A-Za-z])(rm|rmdir|push|merge|delete|publish|deploy|release|sudo|reset|force|kill|curl|wget|ssh|scp|eval|chmod|chown)([^A-Za-z]|$)"; "i");
+		# Allow rules must be read-only: Read, Grep or Glob, or a Bash rule for one of a few read-only commands.
+		def read_only: test("^(Read|Grep|Glob)(\\([^()]+\\))?$")
+			or (test("^Bash\\([^()]+\\)$") and (.[5:-1]
+				| (test("[;&|`$<>\\n]") | not)
+				and test("^(git (log|show|diff|status|blame|rev-parse|ls-files)|gh (pr|issue|run) (view|list|diff|checks)|svn (log|diff|status|info|cat)|ls|cat|head|tail|wc|grep|jq)( |:|$)")));
 		[
 			(if ($o | del(.permissions)) != ($n | del(.permissions)) then "it changes settings outside permissions (hooks, env, plugins or others)" else empty end),
 			(if ($o.permissions | del(.allow, .deny, .ask)) != ($n.permissions | del(.allow, .deny, .ask)) then "it changes the permission mode or directories" else empty end),
 			(if (rules($o; "deny") - rules($n; "deny")) != [] then "it removes deny rules" else empty end),
 			(if (rules($o; "ask") - rules($n; "ask")) != [] then "it removes ask rules" else empty end),
-			((rules($n; "allow") - rules($o; "allow"))[] | select(risky) | "it allows `\(.)`, which can change or reach outside the machine")
+			((rules($n; "allow") - rules($o; "allow"))[] | select(read_only | not) | "it allows `\(.)`, which is not on the read-only list")
 		] | first // empty
 	'
+}
+
+# Prints a Markdown file's frontmatter keys that grant tools or run commands (allowed-tools, hooks), with their values.
+granting_keys() {
+	awk 'NR == 1 { if ($0 !~ /^---[[:space:]]*$/) exit; next }
+		/^---[[:space:]]*$/ { exit }
+		/^[^[:space:]#]/ { grab = ($0 ~ /^(allowed[-_]tools|hooks)[[:space:]]*:/) }
+		grab' 2>/dev/null
+}
+
+# Prints why a skill change isn't allowed, or nothing. $1 is the worktree.
+skill_problem() {
+	local wt="$1" p
+	for p in "${paths[@]}"; do
+		[[ "$p" == claude/.claude/skills/* ]] || continue
+		if [ "$(git -C "$wt" show "HEAD:$p" 2>/dev/null | granting_keys)" != "$(granting_keys < "$wt/$p")" ]; then
+			echo "it changes the allowed-tools or hooks in \`$p\`"
+			return
+		fi
+	done
 }
 
 # Applies, commits, pushes and opens the PR inside worktree $1.
@@ -105,12 +131,13 @@ publish() {
 		note "\`$name\`: the diff didn't apply to $default: $(err_text "$err")"
 		return 1
 	fi
-	if [[ " ${paths[*]} " == *" $SETTINGS "* ]]; then
+	problem="$(skill_problem "$wt")"
+	if [ -z "$problem" ] && [[ " ${paths[*]} " == *" $SETTINGS "* ]]; then
 		problem="$(settings_problem "$wt")"
-		if [ -n "$problem" ]; then
-			note "\`$name\`: skipped, $problem. The diff is in the report."
-			return 1
-		fi
+	fi
+	if [ -n "$problem" ]; then
+		note "\`$name\`: skipped, $problem. The diff is in the report."
+		return 1
 	fi
 
 	text="$(jq -r '.commit_message // empty' "$meta")"
@@ -151,8 +178,10 @@ apply_one() {
 		note "\`$name\`: skipped, it needs both meta.json and change.diff."
 		return 1
 	fi
-	if ! jq -e 'type == "object"' "$meta" >/dev/null 2>&1; then
-		note "\`$name\`: skipped, meta.json isn't valid JSON."
+	# Strings only: what's checked below must be exactly what gets published.
+	if ! jq -e 'type == "object" and (.title_summary | type == "string") and ((.commit_message // "") | type == "string")
+		and (.pr_body | type == "string" and length > 0)' "$meta" >/dev/null 2>&1; then
+		note "\`$name\`: skipped, meta.json needs title_summary, commit_message and pr_body as strings."
 		return 1
 	fi
 	summary="$(jq -r '.title_summary // empty' "$meta" | tr -s '\r\n\t' ' ' | sed -E 's/^ *(Claude retro: *)?//; s/ *$//' | cut -c1-90)"
@@ -165,7 +194,7 @@ apply_one() {
 	paths=()
 	while IFS=$'\t' read -r _ _ p; do
 		if ! allowed_path "$p"; then
-			note "\`$name\`: skipped, the diff touches \`$p\`; only CLAUDE.md, settings.json and skills get PRs. The diff is in the report."
+			note "\`$name\`: skipped, the diff touches \`$p\`; only CLAUDE.md, settings.json and skill Markdown get PRs. The diff is in the report."
 			return 1
 		fi
 		paths+=("$p")
@@ -182,8 +211,10 @@ apply_one() {
 	fi
 
 	# The repo is public: check everything that ends up on GitHub.
-	leak="$(leaks "$summary
-$(jq -r '[.commit_message, .pr_body] | map(. // "") | join("\n")' "$meta")
+	leak="$(leaks "$name
+$summary
+$(jq -r '.commit_message // empty' "$meta")
+$(jq -r '.pr_body' "$meta")
 $(grep '^+' "$diff" | grep -v '^+++ ')")"
 	if [ -n "$leak" ]; then
 		note "\`$name\`: skipped, its public text contains \`$leak\`, which could identify a local path, session or person. The diff is in the report."
@@ -243,10 +274,12 @@ if ! open="$(limit 60 gh pr list --repo "$slug" --author "@me" --state open --se
 fi
 rm -f "$PROPOSALS/.gh.err"
 
+# Today's earlier runs count toward the daily cap, so a re-run doesn't open what they held back.
+earlier="$(limit 60 git -C "$DOTFILES" ls-remote --heads origin "refs/heads/claude-retro/$TODAY-*" 2>/dev/null | wc -l | tr -d ' ')"
 opened=0
 for dir in "${proposals[@]}"; do
-	if [ "$opened" -ge "$MAX_NEW" ]; then
-		note "\`${dir##*/}\`: held for a later night ($MAX_NEW new PRs a night). The diff is in the report."
+	if [ $((earlier + opened)) -ge "$MAX_NEW" ]; then
+		note "\`${dir##*/}\`: held for a later night ($MAX_NEW new PRs a day). The diff is in the report."
 	elif [ $((open + opened)) -ge "$MAX_OPEN" ]; then
 		note "\`${dir##*/}\`: held, $MAX_OPEN retro PRs are already open on $slug; merge or close some. The diff is in the report."
 	elif apply_one "$dir"; then

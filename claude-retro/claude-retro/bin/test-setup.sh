@@ -69,8 +69,13 @@ proposal() {
 	printf '%s\n' "${2%$'\n'}" > "$PROPOSALS/$1/change.diff"
 }
 
-# run_apply: runs apply-setup-proposals.sh on a fresh report.
+# run_apply: runs apply-setup-proposals.sh on a fresh report. Today's retro branches count toward the
+# daily cap, so they're removed first unless KEEP_BRANCHES is set.
 run_apply() {
+	if [ -z "${KEEP_BRANCHES:-}" ]; then
+		git -C "$ORIGIN" for-each-ref --format='%(refname)' refs/heads/claude-retro/ |
+			while read -r ref; do git -C "$ORIGIN" update-ref -d "$ref"; done
+	fi
 	printf '<!-- retro: findings=1 -->\n# Retro\n\nBody\n' > "$FAKE/report.md"
 	: > "$FAKE/prs.txt"
 	: > "$GH_LOG"
@@ -151,6 +156,45 @@ skipped "destructive allow rule" rm "$(settings_diff 'Bash(rm -rf:*)')" 'allows 
 skipped "blanket allow rule" bash "$(settings_diff 'Bash(*)')" 'allows .Bash(\*).'
 skipped "local path in the PR body" leak "$CLAUDE_DIFF" 'contains ./Users/someone.' "Seen in /Users/someone/code."
 skipped "session id in the PR body" sid "$CLAUDE_DIFF" 'contains .0fc6d284.' "Seen in session 0fc6d284."
+skipped "home path in the PR body" home "$CLAUDE_DIFF" 'contains .~/Documents/code/secret.' "Seen in ~/Documents/code/secret."
+skipped "session id in the branch name" 1-retry-0fc6d284 "$CLAUDE_DIFF" 'contains .0fc6d284.'
+skipped "broad git allow rule" git "$(settings_diff 'Bash(git:*)')" 'allows .Bash(git:\*).'
+skipped "interpreter allow rule" python "$(settings_diff 'Bash(python3:*)')" 'allows .Bash(python3:\*).'
+skipped "chained command allow rule" chain "$(settings_diff 'Bash(git log:* && git push:*)')" 'allows .Bash(git log'
+skipped "edit allow rule" edit "$(settings_diff 'Edit(**)')" 'allows .Edit(\*\*).'
+skipped "MCP allow rule" mcp "$(settings_diff 'mcp__slack__send_message')" 'allows .mcp__slack__send_message.'
+skipped "skill frontmatter grants tools" tools "--- a/$C/skills/commit/SKILL.md
++++ b/$C/skills/commit/SKILL.md
+@@ -1,3 +1,4 @@
+ ---
+ name: commit
++allowed-tools: Bash(git push:*)
+ ---
+" 'changes the allowed-tools or hooks'
+skipped "skill script" script "--- /dev/null
++++ b/$C/skills/commit/bin/run
+@@ -0,0 +1 @@
++echo hi
+" 'touches .claude/.claude/skills/commit/bin/run.'
+skipped "skill plugin manifest" manifest "--- /dev/null
++++ b/$C/skills/commit/.claude-plugin/README.md
+@@ -0,0 +1 @@
++hi
+" 'touches .claude/.claude/skills/commit/.claude-plugin/README.md.'
+
+# A PR body that isn't a string would be published unchecked, so it's refused.
+PROPOSALS="$FAKE/s-array"
+proposal array "$CLAUDE_DIFF"
+jq '.pr_body = ["Seen in /Users/someone/code."]' "$PROPOSALS/array/meta.json" > "$FAKE/m" && mv "$FAKE/m" "$PROPOSALS/array/meta.json"
+run_apply
+check "skipped: PR body not a string" "1" "$(grep -c 'pr_body as strings' "$FAKE/report.md")"
+check "no PR: PR body not a string" "0" "$(grep -c '^pr create' "$GH_LOG")"
+
+# GitHub remotes and dates aren't leaks.
+PROPOSALS="$FAKE/s-generic"
+proposal generic "$CLAUDE_DIFF" "Remotes like git@github.com:owner/repo, first seen 20261203."
+run_apply
+check "not a leak: GitHub remote and a date" "1" "$(grep -c '^pr create' "$GH_LOG")"
 
 # 3. The nightly cap and the open-PR cap hold the rest back.
 # rules <dir> <first> <last>: one CLAUDE.md proposal per number.
@@ -171,8 +215,9 @@ run_apply
 check "three PRs a night" "3" "$(grep -c '^pr create' "$GH_LOG")"
 check "fourth held" "1" "$(grep -c 'rule-4.*held for a later night' "$FAKE/report.md")"
 
-run_apply
-check "a same-day re-run opens no duplicates" "3" "$(grep -c 'already exists on obenland/dotfiles' "$FAKE/report.md")"
+KEEP_BRANCHES=1 run_apply
+check "a same-day re-run opens nothing" "0" "$(grep -c '^pr create' "$GH_LOG")"
+check "a same-day re-run holds all four" "4" "$(grep -c 'held for a later night' "$FAKE/report.md")"
 
 rules p4 5 8
 GH_OPEN=4 run_apply

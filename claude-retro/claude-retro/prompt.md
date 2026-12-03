@@ -25,7 +25,7 @@ Before proposing anything, check what was already proposed, so you don't repeat 
 
 Write the report to the path under "Run details": a short summary, then patterns ranked by impact. Count a pattern only if at least two sessions show it or I clearly corrected Claude once; anything else goes under "Not a pattern" with one reason each. For each pattern give the evidence (project plus a one-line quote or paraphrase), the root cause, and one concrete fix with its exact text or diff and where it goes. A quiet day gets a short report. The report stays on my machine, so quotes of my messages are fine there.
 
-Changes to my personal setup (~/.claude/CLAUDE.md, ~/.claude/settings.json, skills) become PRs on my ~/dotfiles repo, one per finding, so I can merge or close each one (see "Setup PR proposals" below). Hooks, this retro's own files and anything else in ~/dotfiles stay in the report as diffs only. Never edit any of these files yourself.
+Changes to my personal setup (~/.claude/CLAUDE.md, ~/.claude/settings.json, skill instructions) become PRs on my ~/dotfiles repo, one per finding, so I can merge or close each one (see "Setup PR proposals" below). Hooks, skill scripts, this retro's own files and anything else in ~/dotfiles stay in the report as diffs only. Never edit any of these files yourself.
 
 Draft PRs, only for repo-level fixes (AGENTS.md, CLAUDE.md, .claude/ in that repo) backed by at least two sessions or one clear correction from me. You can't run git or gh; you write a proposal and run.sh does the rest after you finish (see "PR proposals" below). It works in a new worktree from the remote default branch, pushes only to my fork (never to upstream, never forced), opens at most one draft PR per repo per night titled "Claude retro: <summary>", adds to an open retro draft PR instead of opening a second one, never merges or marks a PR ready, removes the worktree, and lists the PR links at the top of the report. A repo without a fork gets no PR. ~/dotfiles is not a repo for these draft PRs; see "Setup PR proposals".
 - One proposal per repo. Put the evidence in the PR body, following the repo's PR template if it has one (`.github/pull_request_template.md` or similar).
@@ -75,8 +75,8 @@ For each fix, create a directory `<setup proposals dir>/<rank>-<short-name>/` (t
 
 - `change.diff`: a unified diff with paths relative to the ~/dotfiles root (`--- a/claude/.claude/CLAUDE.md` / `+++ b/claude/.claude/CLAUDE.md`). It may only touch:
   - `claude/.claude/CLAUDE.md`;
-  - `claude/.claude/settings.json`, and only its `permissions` rules: add allow rules for read-only commands, or add deny or ask rules. Every other key stays as it is;
-  - files in a skill under `claude/.claude/skills/<name>/`, except `skills/synced/`.
+  - `claude/.claude/settings.json`, and only its `permissions` rules: add deny or ask rules, or add allow rules of these read-only shapes only: `Read(…)`, `Grep(…)`, `Glob(…)`, or a single `Bash(…)` command starting with `git log|show|diff|status|blame|rev-parse|ls-files`, `gh pr|issue|run view|list|diff|checks`, `svn log|diff|status|info|cat`, `ls`, `cat`, `head`, `tail`, `wc`, `grep` or `jq`. Every other key stays as it is, and any other allow rule stays report-only;
+  - Markdown files in a skill under `claude/.claude/skills/<name>/`, except `skills/synced/` and `.claude-plugin/`, without adding or changing `allowed-tools` or `hooks` in their frontmatter.
 
   It may create new files but not delete, rename or make them executable. Base it on the file in ~/dotfiles. Each proposal is applied on its own to the remote default branch, not on top of tonight's other proposals or open retro PRs, so keep each one self-contained, keep the context small, and don't touch the same lines as another proposal tonight or an open retro PR.
 - `meta.json`:
@@ -88,6 +88,6 @@ For each fix, create a directory `<setup proposals dir>/<rank>-<short-name>/` (t
   }
   ```
 
-The PR body is what I read to decide, often on my phone, so keep it short and plain. Say what kept going wrong and in how many sessions, why (the root cause), what the change does, and what it costs if I merge it, if anything. End with the line "From the YYYY-MM-DD retro." using tonight's date. The repo is public, so the same rules as repo PRs apply to the title, body, commit message and diff: describe the evidence in your own words, with no quotes of my messages, no session ids, local paths, usernames or email addresses, and nothing about private repos. run.sh skips a proposal whose public text has a local path, an email address or a session id.
+The PR body is what I read to decide, often on my phone, so keep it short and plain. Say what kept going wrong and in how many sessions, why (the root cause), what the change does, and what it costs if I merge it, if anything. End with the line "From the YYYY-MM-DD retro." using tonight's date. The repo is public, so the same rules as repo PRs apply to the title, body, commit message and diff: describe the evidence in your own words, with no quotes of my messages, no session ids, local paths, usernames or email addresses, and nothing about private repos. run.sh skips a proposal whose public text (the directory name too, since it becomes the branch name) has a local path, an email address or a session id, and one whose `title_summary`, `commit_message` or `pr_body` isn't a plain string.
 
 Every proposal's diff also goes in the report, so nothing is lost if run.sh skips or holds it.

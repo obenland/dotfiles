@@ -303,7 +303,7 @@ printf '%s\n' "${ADD_DIRS[@]-}" > "$REPOS_FILE"
 	echo "# Retro PRs on ~/dotfiles, one per personal-setup finding (merged: applied; closed unmerged: declined; open: waiting on me)"
 	dotfiles_slug="$(gh_slug "$(git -C "$DOTFILES" config --get remote.origin.url 2>/dev/null)")"
 	if [ -n "$dotfiles_slug" ]; then
-		limit 60 gh pr list --repo "$dotfiles_slug" --author "@me" --state all --limit 50 --search 'in:title "Claude retro:"' \
+		limit 60 gh pr list --repo "$dotfiles_slug" --author "@me" --state all --limit 500 --search 'in:title "Claude retro:"' \
 			--json number,state,title,url,createdAt,closedAt \
 			--jq '.[] | "#\(.number) \(.state) \(.createdAt[:10]) \(.title) \(.url)"' \
 			2>&1 || echo "(couldn't list PRs)"
@@ -398,7 +398,7 @@ fi
 # A click opens my open retro PRs when there are any to decide on, else the report.
 PULLS_URL='https://github.com/pulls?q=is%3Aopen+is%3Apr+author%3A%40me+in%3Atitle+%22Claude+retro%3A%22'
 if [ "$PRS" -gt 0 ]; then
-	notify "${FINDINGS:-?} finding(s), ${PRS} PR(s) to merge or close." "$PULLS_URL"
+	notify "${FINDINGS:-?} finding(s), ${PRS} new or updated retro PR(s) to review." "$PULLS_URL"
 elif [ "${FINDINGS:-0}" -gt 0 ]; then
 	notify "${FINDINGS} finding(s), no new PRs. Report: reports/$(basename "$REPORT")" "file://$REPORT"
 else
@@ -414,8 +414,8 @@ finish_slot
 sync_dotfiles() {
 	local branch default before
 	[ -d "$DOTFILES/.git" ] || return 0
-	branch="$(git -C "$DOTFILES" branch --show-current 2>/dev/null)"
-	default="$(git -C "$DOTFILES" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)"
+	branch="$(git -C "$DOTFILES" branch --show-current 2>/dev/null || true)"
+	default="$(git -C "$DOTFILES" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
 	default="${default#origin/}"
 	if [ "$branch" != "${default:-trunk}" ] || [ -n "$(git -C "$DOTFILES" status --porcelain 2>/dev/null)" ]; then
 		echo "~/dotfiles: not on ${default:-trunk} or not clean; not pulling."
@@ -435,6 +435,7 @@ sync_dotfiles() {
 	git -C "$DOTFILES" diff --quiet "$before" HEAD -- claude-retro ||
 		echo "~/dotfiles: claude-retro changed; run ~/claude-retro/install.sh to pick up schedule or launcher changes."
 }
-[ -n "$MANUAL_DAYS" ] || sync_dotfiles
+# The report and PRs are done by now, so a failed sync is logged and never fails the run.
+[ -n "$MANUAL_DAYS" ] || sync_dotfiles || echo "~/dotfiles: sync failed; not synced."
 
 echo "[$(date '+%F %T')] retro done: findings=${FINDINGS:-?} prs=${PRS:-?}"
