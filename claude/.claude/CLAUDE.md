@@ -16,6 +16,7 @@ Review ~/.claude/settings.json for global settings.
 
 - After opening or substantially updating a PR, spawn a background subagent that runs `/code-review medium <PR#>` read-only and reports its verified findings. Don't wait to be asked.
 - Fixes for review feedback on a PR go on that PR's branch, even if it's already approved. Open a separate PR only when asked.
+- Don't hold a ready fix behind a running local test step when the PR's CI runs the same tests; push and let CI report.
 
 ## Testing
 
