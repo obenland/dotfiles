@@ -50,6 +50,10 @@ Review ~/.claude/settings.json for global settings.
 - Use `/wrap` to end sessions properly.
 - Use `/sup` for quick context recovery.
 
+## Editing
+
+- Open a file with the Read tool, not `cat`/`sed`/`head`, when you may edit it; Edit rejects files that weren't read with Read. In a new worktree, read the worktree's copy, not the main checkout's. Read it again after anything else (a script, a linter, a rebase) may have changed it.
+
 ## Shell
 
 - Always use absolute paths in shell commands. Never prefix a command with `cd <dir> &&` or `cd <dir>;` — especially not before `grep -r`, `find`, or any write. This applies to subagents and forks too. A cd-prefixed command trips the permission hooks and requires manual approval.
