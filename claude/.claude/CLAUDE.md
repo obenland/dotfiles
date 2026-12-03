@@ -26,6 +26,10 @@ Review ~/.claude/settings.json for global settings.
 
 - When triaging or proposing a fix, mark each conclusion as **verified** (reproduced, or checked against current code or the live site) or **inferred**. Never recommend closing an issue on inference alone; check it first or list it as "needs check".
 
+## Browser
+
+- For bulk changes in a web app (more than a handful of items), call its API from the logged-in tab (`fetch`) or its REST API instead of clicking through the UI. Confirm the list before deleting.
+
 ## Standards
 
 - WordPress coding standards. Follow each project's `.editorconfig`.
