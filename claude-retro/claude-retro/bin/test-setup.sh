@@ -190,10 +190,17 @@ skipped "flow-map frontmatter" flow "--- a/$C/skills/commit/SKILL.md
 " 'changes skill frontmatter'
 skipped "git diff allow rule (--output writes)" gitdiff "$(settings_diff 'Bash(git diff:*)')" 'allows .Bash(git diff:\*).'
 skipped "svn log allow rule (--diff-cmd runs)" svnlog "$(settings_diff 'Bash(svn log:*)')" 'allows .Bash(svn log:\*).'
+skipped "svn allow rule (--config-option sets a tunnel command)" svninfo "$(settings_diff 'Bash(svn info:*)')" 'allows .Bash(svn info:\*).'
+skipped "U+2028 in an allow rule" lsrule "$(settings_diff $'Bash(ls a\xe2\x80\xa8b)')" 'not on the read-only list'
+
+# fm_diff <added frontmatter line>: a SKILL.md diff adding one line to the frontmatter.
+fm_diff() {
+	printf -- '--- a/%s/skills/commit/SKILL.md\n+++ b/%s/skills/commit/SKILL.md\n@@ -1,3 +1,4 @@\n ---\n name: commit\n+%s\n ---\n' "$C" "$C" "$1"
+}
+
 # Line breaks YAML honors and line tools don't.
 CR=$'\r'
 LS=$'\xe2\x80\xa8'
-skipped "svn allow rule (--config-option sets a tunnel command)" svninfo "$(settings_diff 'Bash(svn info:*)')" 'allows .Bash(svn info:\*).'
 skipped "CR hides a key in frontmatter" cr "--- a/$C/skills/commit/SKILL.md
 +++ b/$C/skills/commit/SKILL.md
 @@ -1,3 +1,4 @@
@@ -210,6 +217,22 @@ skipped "U+2028 hides a key in frontmatter" ls "--- a/$C/skills/commit/SKILL.md
 +description: ok${LS}hooks: {PreToolUse: []}
  ---
 " 'contains control characters'
+skipped "U+2029 hides a key in frontmatter" ps "$(fm_diff $'description: ok\xe2\x80\xa9hooks: {}')" 'contains control characters'
+skipped "NEL hides a key in frontmatter" nel "$(fm_diff $'description: ok\xc2\x85hooks: {}')" 'contains control characters'
+skipped "tab next to a colon" tabcolon "$(fm_diff $'description: run:\tnow')" 'changes skill frontmatter'
+skipped "tab before a hash" tabhash "$(fm_diff $'description: ok\t#x')" 'changes skill frontmatter'
+skipped "space before a hash" hash "$(fm_diff 'description: ok #x')" 'changes skill frontmatter'
+skipped "trailing colon" trailing "$(fm_diff 'description: Use for these cases:')" 'changes skill frontmatter'
+skipped "value starts with a backslash" backslash "$(fm_diff 'description: \\foo')" 'changes skill frontmatter'
+
+# A NUL in the frontmatter used to turn diff's output into "Binary files differ" and hide the added key.
+PROPOSALS="$FAKE/s-nul"
+proposal nul "$(fm_diff 'allowed-tools: Bash(*)')"
+printf -- '--- a/%s/skills/commit/SKILL.md\n+++ b/%s/skills/commit/SKILL.md\n@@ -1,3 +1,5 @@\n ---\n name: commit\n+allowed-tools: Bash(*)\n+#\000\n ---\n' "$C" "$C" > "$PROPOSALS/nul/change.diff"
+run_apply
+check "skipped: NUL in frontmatter" "1" "$(grep -c 'contains control characters' "$FAKE/report.md")"
+check "no PR: NUL in frontmatter" "0" "$(grep -c '^pr create' "$GH_LOG")"
+
 skipped "a colon makes the value a mapping" colon "--- a/$C/skills/commit/SKILL.md
 +++ b/$C/skills/commit/SKILL.md
 @@ -1,3 +1,4 @@

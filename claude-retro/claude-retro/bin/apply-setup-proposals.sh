@@ -98,7 +98,7 @@ settings_problem() {
 		# or runs something (so not git diff/log/show, which take --output, nor svn, whose --config-option can set a tunnel command).
 		def read_only: test("^(Read|Grep|Glob)(\\([^()]+\\))?$")
 			or (test("^Bash\\([^()]+\\)$") and (.[5:-1]
-				| (test("[;&|`$<>]|[[:cntrl:]]") | not)
+				| (test("[;&|`$<>]|[[:cntrl:]]|\u2028|\u2029") | not)
 				and test("^(git (status|blame|rev-parse|ls-files)|gh (pr|issue|run) (view|list|diff|checks)|ls|cat|head|tail|wc|grep|jq)( |:|$)")));
 		[
 			(if ($o | del(.permissions)) != ($n | del(.permissions)) then "it changes settings outside permissions (hooks, env, plugins or others)" else empty end),
@@ -122,25 +122,34 @@ frontmatter() {
 # Prints why a skill change isn't allowed, or nothing. $1 is the worktree. YAML has too many ways to spell a
 # key (quotes, flow maps, anchors, merge keys) to look for the risky ones, so every frontmatter line the
 # change adds or removes must be a plain one-line name or description. YAML also breaks lines at CR, NEL,
-# U+2028 and U+2029, which line tools don't, so a skill file with any of those (or other control characters)
-# is refused outright.
+# U+2028 and U+2029, which line tools don't, so a skill file with any of those (or other control characters,
+# NUL included) is refused outright.
 skill_problem() {
-	local wt="$1" p line value
+	local wt="$1" p out line
+	# A plain scalar: starts with a letter, digit or parenthesis, has no tab, and (checked below) no ": ", " #" or trailing ":".
+	local plain=$'^[<>] (name|description|argument-hint|when_to_use): ([A-Za-z0-9(][^\t]*)$'
 	for p in "${paths[@]}"; do
 		[[ "$p" == claude/.claude/skills/* ]] || continue
-		if LC_ALL=C grep -qE $'[\x01-\x08\x0b-\x1f\x7f]|\xc2\x85|\xe2\x80[\xa8\xa9]' "$wt/$p"; then
+		# perl, because grep can't match NUL, and a NUL would turn diff's output into "Binary files differ".
+		if ! perl -ne 'exit 1 if /[\x00-\x08\x0b-\x1f\x7f]|\xc2\x85|\xe2\x80[\xa8\xa9]/' "$wt/$p"; then
 			echo "\`$p\` contains control characters or Unicode line breaks"
 			return
 		fi
+		out="$(diff -a <(git -C "$wt" show "HEAD:$p" 2>/dev/null | frontmatter) <(frontmatter < "$wt/$p"))"
+		if [ $? -gt 1 ]; then
+			echo "the frontmatter of \`$p\` couldn't be compared"
+			return
+		fi
 		while IFS= read -r line; do
-			# A plain scalar: starts with a letter, digit or parenthesis, and has no ": ", " #" or trailing ":".
-			if [[ "$line" =~ ^[\<\>]\ (name|description|argument-hint|when_to_use):\ ([A-Za-z0-9\(].*)$ ]]; then
-				value="${BASH_REMATCH[2]}"
-				[[ "$value" == *": "* || "$value" == *" #"* || "$value" == *: ]] || continue
+			[ -n "$line" ] || continue
+			# diff's own range and separator lines; anything else it prints is refused, so the check fails closed.
+			[[ "$line" =~ ^[0-9]+(,[0-9]+)?[acd][0-9]+(,[0-9]+)?$ || "$line" == "---" ]] && continue
+			if [[ "$line" =~ $plain ]]; then
+				[[ "${BASH_REMATCH[2]}" == *": "* || "${BASH_REMATCH[2]}" == *" #"* || "${BASH_REMATCH[2]}" == *: ]] || continue
 			fi
 			echo "it changes skill frontmatter in \`$p\` beyond a plain one-line name or description"
 			return
-		done < <(diff <(git -C "$wt" show "HEAD:$p" 2>/dev/null | frontmatter) <(frontmatter < "$wt/$p") | grep '^[<>]')
+		done <<<"$out"
 	done
 }
 
