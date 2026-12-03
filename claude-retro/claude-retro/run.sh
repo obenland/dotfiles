@@ -103,9 +103,12 @@ DOTFILES="$HOME/dotfiles"
 # URL; osascript notifications belong to Script Editor, so a click there only opens Script Editor.
 notify() {
 	local msg="$1" url="${2:-}"
-	if command -v terminal-notifier >/dev/null 2>&1; then
-		terminal-notifier -title "Claude retro" -message "$msg" ${url:+-open "$url"} >/dev/null 2>&1 || true
-	elif command -v osascript >/dev/null 2>&1; then
+	# terminal-notifier exits non-zero when macOS hasn't allowed its notifications; fall back then.
+	if command -v terminal-notifier >/dev/null 2>&1 &&
+		terminal-notifier -title "Claude retro" -message "$msg" ${url:+-open "$url"} >/dev/null 2>&1; then
+		return 0
+	fi
+	if command -v osascript >/dev/null 2>&1; then
 		# The text goes in as an argument, never into the script itself.
 		osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title "Claude retro"' -e 'end run' "$msg" >/dev/null || true
 	elif command -v notify-send >/dev/null 2>&1; then
