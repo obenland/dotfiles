@@ -15,7 +15,8 @@ trap 'rm -rf "$FAKE"' EXIT
 mkdir -p "$FAKE/claude-retro/bin" "$FAKE/.local/bin" "$FAKE/.claude/projects"
 cp "$SRC/run.sh" "$FAKE/claude-retro/"
 cp -R "$SRC/config" "$FAKE/claude-retro/"
-for script in apply-proposals.sh repo-remotes.sh; do
+cp "$SRC/bin/lib.sh" "$FAKE/claude-retro/bin/"
+for script in apply-proposals.sh apply-setup-proposals.sh repo-remotes.sh; do
 	printf '#!/bin/bash\nexit 0\n' > "$FAKE/claude-retro/bin/$script"
 done
 

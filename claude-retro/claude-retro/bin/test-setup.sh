@@ -1,0 +1,184 @@
+#!/bin/bash
+#
+# Tests for apply-setup-proposals.sh. Builds a ~/dotfiles checkout whose GitHub origin points at a
+# local bare repo (through url.insteadOf), with a stub gh, and checks which proposals become PRs.
+#
+# Usage: bash ~/claude-retro/bin/test-setup.sh
+
+set -uo pipefail
+
+BIN="$(cd "$(dirname "$0")" && pwd)"
+FAKE="$(mktemp -d)"
+trap '[ -n "${KEEP:-}" ] && echo "kept $FAKE" || rm -rf "$FAKE"' EXIT
+
+# A throwaway HOME, so the fixtures' git runs without the real global config.
+export HOME="$FAKE/home"
+mkdir -p "$HOME/claude-retro/work" "$FAKE/stub"
+printf '[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = trunk\n' > "$HOME/.gitconfig"
+
+# A stub gh: logs each call; `pr list` prints $GH_OPEN (the open PR count), `pr create` prints a URL.
+cat > "$FAKE/stub/gh" <<'STUB'
+#!/bin/bash
+printf '%s\n' "$*" >> "$GH_LOG"
+case "$1 $2" in
+	"pr list") echo "${GH_OPEN:-0}" ;;
+	"pr create") echo "https://github.com/obenland/dotfiles/pull/$(grep -c '^pr create' "$GH_LOG")" ;;
+esac
+STUB
+chmod +x "$FAKE/stub/gh"
+export PATH="$FAKE/stub:$PATH" GH_LOG="$FAKE/gh.log"
+
+ORIGIN="$FAKE/origin.git"
+REPO="$HOME/dotfiles"
+C="claude/.claude"
+git init --quiet --bare "$ORIGIN"
+git init --quiet "$REPO"
+mkdir -p "$REPO/$C/skills/commit" "$REPO/$C/hooks" "$REPO/claude-retro"
+printf '# Global\n\n## Shell\n\n- Use absolute paths.\n' > "$REPO/$C/CLAUDE.md"
+printf '{\n  "permissions": {\n    "allow": [\n      "Bash(git log:*)"\n    ],\n    "deny": [\n      "Read(~/.ssh/**)"\n    ]\n  },\n  "hooks": {}\n}\n' > "$REPO/$C/settings.json"
+printf -- '---\nname: commit\n---\n\nCommit.\n' > "$REPO/$C/skills/commit/SKILL.md"
+printf '#!/bin/bash\nexit 0\n' > "$REPO/$C/hooks/guard.sh"
+echo 'echo run' > "$REPO/claude-retro/run.sh"
+git -C "$REPO" add -A
+git -C "$REPO" commit --quiet -m init
+git -C "$REPO" remote add origin git@github.com:obenland/dotfiles.git
+git -C "$REPO" config url."$ORIGIN".insteadOf git@github.com:obenland/dotfiles.git
+git -C "$REPO" push --quiet origin trunk
+git -C "$ORIGIN" symbolic-ref HEAD refs/heads/trunk
+
+TODAY="$(date +%F)"
+PASS=0
+FAIL=0
+
+# Checks that a command's output equals the expected value.
+check() {
+	local name="$1" want="$2" got="$3"
+	if [ "$got" = "$want" ]; then
+		PASS=$((PASS + 1))
+	else
+		FAIL=$((FAIL + 1))
+		printf 'FAIL %s:\n  want: %s\n  got:  %s\n' "$name" "$want" "$got"
+	fi
+}
+
+# proposal <dir name> <diff> [pr body]: writes one proposal.
+proposal() {
+	mkdir -p "$PROPOSALS/$1"
+	jq -n --arg body "${3:-Four sessions retried a blocked command.}" '{title_summary: "Sharpen the cd rule",
+		commit_message: "Sharpen the cd rule\n\nFour sessions.", pr_body: $body}' > "$PROPOSALS/$1/meta.json"
+	printf '%s\n' "${2%$'\n'}" > "$PROPOSALS/$1/change.diff"
+}
+
+# run_apply: runs apply-setup-proposals.sh on a fresh report.
+run_apply() {
+	printf '<!-- retro: findings=1 -->\n# Retro\n\nBody\n' > "$FAKE/report.md"
+	: > "$FAKE/prs.txt"
+	: > "$GH_LOG"
+	"$BIN/apply-setup-proposals.sh" "$PROPOSALS" "$FAKE/report.md" "$FAKE/prs.txt" > "$FAKE/out.log" 2>&1
+}
+
+# settings_diff <new allow line> [deny line]: a settings.json diff adding an allow rule, optionally changing the deny rule.
+settings_diff() {
+	printf -- '--- a/%s/settings.json\n+++ b/%s/settings.json\n@@ -2,8 +2,9 @@\n   "permissions": {\n     "allow": [\n-      "Bash(git log:*)"\n+      "Bash(git log:*)",\n+      "%s"\n     ],\n     "deny": [\n-      "Read(~/.ssh/**)"\n+      "%s"\n     ]\n   },\n' \
+		"$C" "$C" "$1" "${2:-Read(~/.ssh/**)}"
+}
+
+CLAUDE_DIFF="--- a/$C/CLAUDE.md
++++ b/$C/CLAUDE.md
+@@ -3,3 +3,4 @@
+ ## Shell
+
+ - Use absolute paths.
++- The session already starts in the right directory.
+"
+
+SKILL_DIFF="--- a/$C/skills/commit/SKILL.md
++++ b/$C/skills/commit/SKILL.md
+@@ -3,3 +3,4 @@
+ ---
+
+ Commit.
++Sign it.
+"
+
+# 1. Good proposals become one PR each, on their own branches, in rank order.
+PROPOSALS="$FAKE/p1"
+proposal 1-cd-rule "$CLAUDE_DIFF"
+proposal 2-commit-skill "$SKILL_DIFF"
+proposal 3-read-only-allow "$(settings_diff 'Bash(gh pr view:*)')"
+run_apply
+
+check "first branch has the change" "- The session already starts in the right directory." "$(git -C "$ORIGIN" show "claude-retro/$TODAY-cd-rule:$C/CLAUDE.md" 2>&1 | tail -n 1)"
+check "skill branch has the change" "Sign it." "$(git -C "$ORIGIN" show "claude-retro/$TODAY-commit-skill:$C/skills/commit/SKILL.md" 2>&1 | tail -n 1)"
+check "read-only allow rule gets a PR" "1" "$(git -C "$ORIGIN" show "claude-retro/$TODAY-read-only-allow:$C/settings.json" 2>/dev/null | grep -c 'gh pr view')"
+check "default branch untouched" "1" "$(git -C "$ORIGIN" rev-list --count trunk)"
+check "PR shape" "pr create --repo obenland/dotfiles --base trunk --head claude-retro/$TODAY-cd-rule --title Claude retro: Sharpen the cd rule" "$(grep '^pr create' "$GH_LOG" | head -n 1 | sed 's/ --body-file .*//')"
+check "not a draft" "0" "$(grep -c -- '--draft' "$GH_LOG")"
+check "PR list file" "3" "$(wc -l < "$FAKE/prs.txt" | tr -d ' ')"
+check "worktrees removed" "1" "$(git -C "$REPO" worktree list | wc -l | tr -d ' ')"
+check "report section after the title" "<!-- retro: findings=1 -->|# Retro||## Setup PRs (dotfiles)" "$(head -4 "$FAKE/report.md" | paste -sd '|' -)"
+
+# 2. Proposals that must be skipped. Each runs alone, so one skip can't hide another.
+skipped() {
+	local label="$1" dir="$2" diff="$3" pattern="$4" body="${5:-}"
+	PROPOSALS="$FAKE/s-$dir"
+	proposal "$dir" "$diff" ${body:+"$body"}
+	run_apply
+	check "skipped: $label" "1" "$(grep -c -- "$pattern" "$FAKE/report.md")"
+	check "no PR: $label" "0" "$(grep -c '^pr create' "$GH_LOG")"
+}
+
+skipped "hook" hook "--- a/$C/hooks/guard.sh
++++ b/$C/hooks/guard.sh
+@@ -1,2 +1,2 @@
+ #!/bin/bash
+-exit 0
++exit 1
+" 'touches .claude/.claude/hooks/guard.sh.'
+skipped "retro's own files" retro '--- a/claude-retro/run.sh
++++ b/claude-retro/run.sh
+@@ -1 +1 @@
+-echo run
++echo changed
+' 'touches .claude-retro/run.sh.'
+skipped "synced skill" synced "--- /dev/null
++++ b/$C/skills/synced/x/SKILL.md
+@@ -0,0 +1 @@
++hi
+" 'touches .claude/.claude/skills/synced'
+skipped "removed deny rule" deny "$(settings_diff 'Bash(gh pr view:*)' 'Read(~/.aws/**)')" 'removes deny rules'
+skipped "destructive allow rule" rm "$(settings_diff 'Bash(rm -rf:*)')" 'allows .Bash(rm -rf:\*).'
+skipped "blanket allow rule" bash "$(settings_diff 'Bash(*)')" 'allows .Bash(\*).'
+skipped "local path in the PR body" leak "$CLAUDE_DIFF" 'contains ./Users/someone.' "Seen in /Users/someone/code."
+skipped "session id in the PR body" sid "$CLAUDE_DIFF" 'contains .0fc6d284.' "Seen in session 0fc6d284."
+
+# 3. The nightly cap and the open-PR cap hold the rest back.
+# rules <dir> <first> <last>: one CLAUDE.md proposal per number.
+rules() {
+	PROPOSALS="$FAKE/$1"
+	for ((n = $2; n <= $3; n++)); do
+		proposal "$n-rule-$n" "--- a/$C/CLAUDE.md
++++ b/$C/CLAUDE.md
+@@ -5,1 +5,2 @@
+ - Use absolute paths.
++- Rule $n.
+"
+	done
+}
+
+rules p3 1 4
+run_apply
+check "three PRs a night" "3" "$(grep -c '^pr create' "$GH_LOG")"
+check "fourth held" "1" "$(grep -c 'rule-4.*held for a later night' "$FAKE/report.md")"
+
+run_apply
+check "a same-day re-run opens no duplicates" "3" "$(grep -c 'already exists on obenland/dotfiles' "$FAKE/report.md")"
+
+rules p4 5 8
+GH_OPEN=4 run_apply
+check "one more while four are open" "1" "$(grep -c '^pr create' "$GH_LOG")"
+check "the rest held for the open cap" "3" "$(grep -c 'retro PRs are already open' "$FAKE/report.md")"
+
+echo "$PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ] || { echo "--- log"; cat "$FAKE/out.log"; }
+[ "$FAIL" -eq 0 ]

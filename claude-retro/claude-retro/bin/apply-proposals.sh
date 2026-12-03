@@ -7,7 +7,7 @@
 # and GitHub step, which keeps these rules whatever the model wrote:
 #   - only AGENTS.md or CLAUDE.md files, or files under the repo's .claude/, change, with no mode
 #     changes, renames, deletions or symlinks;
-#   - only repos from tonight's sessions (the trusted repos file), never ~/dotfiles (personal setup);
+#   - only repos from tonight's sessions (the trusted repos file), never ~/dotfiles (apply-setup-proposals.sh does those);
 #   - the change lands in a new detached worktree from the remote default branch, or from the branch
 #     of an open retro draft PR, which then gets a commit and a comment instead of a second PR;
 #   - pushes go only to the fork (see repo-remotes.sh), never forced; one PR per repo per night;
@@ -21,6 +21,8 @@ TRUSTED="$2"
 REPORT="$3"
 PRS="$4"
 BIN="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib.sh
+. "$BIN/lib.sh"
 TODAY="$(date +%F)"
 WORKTREES="$HOME/claude-retro/worktrees"
 
@@ -32,18 +34,6 @@ lines=()
 note() {
 	lines+=("- $*")
 	printf '%s apply-proposals: %s\n' "$(date '+%F %T')" "$*"
-}
-
-# limit <seconds> <command...>: a time limit, so a passphrase, pinentry or network prompt can't hang the night.
-limit() {
-	local secs="$1"
-	shift
-	perl -e 'alarm shift @ARGV; exec @ARGV or die "exec failed: $!\n"' "$secs" "$@"
-}
-
-# The first 200 characters of a command's stderr, on one line.
-err_text() {
-	head -c 200 "$1" | tr '\n' ' '
 }
 
 seen=" "
@@ -130,7 +120,7 @@ apply_one() {
 		return
 	fi
 	if [ "$repo" = "$HOME/dotfiles" ]; then
-		note "\`$name\`: skipped, ~/dotfiles is personal setup; its changes stay in the report as diffs."
+		note "\`$name\`: skipped, ~/dotfiles is personal setup; those proposals go in the setup proposals folder."
 		return
 	fi
 	if [[ "$seen" == *" $repo "* ]]; then
@@ -220,14 +210,6 @@ for dir in "$PROPOSALS"/*/; do
 done
 rm -f "$PROPOSALS/.gh.err"
 
-# The block goes below the marker line and the title, so the marker stays the first line.
 if [ ${#lines[@]} -gt 0 ]; then
-	BLOCK="$(printf '## Draft PRs\n\n'; printf '%s\n' "${lines[@]}")" awk '
-		!done && NR <= 3 && /^<!-- retro:/ { print; next }
-		!done && NR <= 3 && /^$/ { print; next }
-		!done && NR <= 3 && /^# / { print; print ""; print ENVIRON["BLOCK"]; done = 1; next }
-		!done { print ENVIRON["BLOCK"]; print ""; done = 1 }
-		{ print }
-		END { if (!done) print ENVIRON["BLOCK"] }
-	' "$REPORT" > "$REPORT.tmp" && mv "$REPORT.tmp" "$REPORT"
+	insert_block "$REPORT" "$(printf '## Draft PRs\n\n'; printf '%s\n' "${lines[@]}")"
 fi

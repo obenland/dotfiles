@@ -12,10 +12,8 @@ set -uo pipefail
 FORK_OWNER="obenland"
 REPO="$1"
 
-# owner/repo from a GitHub remote URL; empty for other hosts.
-gh_slug() {
-	sed -nE 's#^(git@github\.com:|ssh://git@github\.com/|https://github\.com/)([^/]+/[^/]+)$#\2#p' <<<"$1" | sed 's/\.git$//'
-}
+# shellcheck source-path=SCRIPTDIR source=lib.sh
+. "$(cd "$(dirname "$0")" && pwd)/lib.sh"
 
 forks=()
 bases=()

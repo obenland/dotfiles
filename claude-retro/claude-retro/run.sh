@@ -91,14 +91,21 @@ HISTORY_FILE="$RETRO_DIR/work/history-$TODAY$SUFFIX.txt"
 REPOS_FILE="$RETRO_DIR/work/repos-$TODAY$SUFFIX.txt"
 RETRO_PRS_FILE="$RETRO_DIR/work/retro-prs-$TODAY$SUFFIX.txt"
 PROPOSALS_DIR="$RETRO_DIR/work/proposals-$TODAY$SUFFIX"
+SETUP_DIR="$RETRO_DIR/work/setup-proposals-$TODAY$SUFFIX"
 PRS_FILE="$RETRO_DIR/work/prs-$TODAY$SUFFIX.txt"
 REPORT="$RETRO_DIR/reports/$TODAY$SUFFIX.md"
 BIN="$RETRO_DIR/bin"
+DOTFILES="$HOME/dotfiles"
+# shellcheck source-path=SCRIPTDIR source=bin/lib.sh
+. "$BIN/lib.sh"
 
-# Posts a desktop notification (macOS, or notify-send on Linux).
+# notify <message> [url]: posts a desktop notification. With terminal-notifier, clicking it opens the
+# URL; osascript notifications belong to Script Editor, so a click there only opens Script Editor.
 notify() {
-	local msg="$1"
-	if command -v osascript >/dev/null 2>&1; then
+	local msg="$1" url="${2:-}"
+	if command -v terminal-notifier >/dev/null 2>&1; then
+		terminal-notifier -title "Claude retro" -message "$msg" ${url:+-open "$url"} >/dev/null 2>&1 || true
+	elif command -v osascript >/dev/null 2>&1; then
 		# The text goes in as an argument, never into the script itself.
 		osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title "Claude retro"' -e 'end run' "$msg" >/dev/null || true
 	elif command -v notify-send >/dev/null 2>&1; then
@@ -121,7 +128,7 @@ trap failed ERR
 
 mkdir -p "$RETRO_DIR/work" "$RETRO_DIR/reports" "$RETRO_DIR/worktrees" "$RETRO_DIR/logs"
 
-for script in apply-proposals.sh repo-remotes.sh; do
+for script in apply-proposals.sh apply-setup-proposals.sh repo-remotes.sh; do
 	[ -x "$BIN/$script" ] || { echo "Missing or non-executable $BIN/$script" >&2; exit 1; }
 done
 
@@ -276,13 +283,6 @@ done < <(tr '\n' '\0' < "$SESSIONS_FILE" | xargs -0 grep -ho '"cwd":"[^"]*"' 2>/
 echo "Repos added as working directories: ${ADD_DIRS[*]-none}"
 printf '%s\n' "${ADD_DIRS[@]-}" > "$REPOS_FILE"
 
-# limit <seconds> <command...>: a time limit for network calls.
-limit() {
-	local secs="$1"
-	shift
-	perl -e 'alarm shift @ARGV; exec @ARGV or die "exec failed: $!\n"' "$secs" "$@"
-}
-
 # Past retro PRs in those repos, so the run can tell open, accepted and declined suggestions apart.
 {
 	echo "# Retro PRs in tonight's repos (open ones get new changes added; closed unmerged ones were declined)"
@@ -296,10 +296,21 @@ limit() {
 			--jq '.[] | "#\(.number) \(.state)\(if .isDraft then " draft" else "" end) \(.createdAt[:10]) \(.title) \(.url)"' \
 			2>&1 || echo "(couldn't list PRs)"
 	done
+	echo
+	echo "# Retro PRs on ~/dotfiles, one per personal-setup finding (merged: applied; closed unmerged: declined; open: waiting on me)"
+	dotfiles_slug="$(gh_slug "$(git -C "$DOTFILES" config --get remote.origin.url 2>/dev/null)")"
+	if [ -n "$dotfiles_slug" ]; then
+		limit 60 gh pr list --repo "$dotfiles_slug" --author "@me" --state all --limit 50 --search 'in:title "Claude retro:"' \
+			--json number,state,title,url,createdAt,closedAt \
+			--jq '.[] | "#\(.number) \(.state) \(.createdAt[:10]) \(.title) \(.url)"' \
+			2>&1 || echo "(couldn't list PRs)"
+	else
+		echo "(~/dotfiles has no GitHub origin)"
+	fi
 } > "$RETRO_PRS_FILE"
 
-mkdir -p "$PROPOSALS_DIR"
-find "$PROPOSALS_DIR" -mindepth 1 -delete
+mkdir -p "$PROPOSALS_DIR" "$SETUP_DIR"
+find "$PROPOSALS_DIR" "$SETUP_DIR" -mindepth 1 -delete
 
 # With CLAUDE_CODE_SUBPROCESS_ENV_SCRUB set, allow rules must be passed on the command line;
 # the copy in config/settings.json alone is not applied.
@@ -326,6 +337,7 @@ Run details (added by run.sh):
 - Past retro PRs: $RETRO_PRS_FILE
 - Repos you may propose PRs for: $REPOS_FILE
 - PR proposals go in: $PROPOSALS_DIR/
+- Setup PR proposals go in: $SETUP_DIR/
 - Earlier reports: $RETRO_DIR/reports/
 - Unreadable transcripts: ${UNREADABLE:-none}
 - Write the report to: $REPORT"
@@ -363,11 +375,13 @@ fi
 # The prompt asks for a first line like: <!-- retro: findings=3 -->
 FINDINGS="$(sed -n '1s/.*findings=\([0-9]*\).*/\1/p' "$REPORT")"
 
-# Proposals become draft PRs here, without the Claude token in the environment of git hooks.
+# Proposals become PRs here, without the Claude token in the environment of git hooks.
 # The run can write anywhere in work/, so the repo list and PR list are rewritten from this script's own state.
 unset CLAUDE_CODE_OAUTH_TOKEN
 printf '%s\n' "${ADD_DIRS[@]-}" > "$REPOS_FILE"
 rm -f "$PRS_FILE"
+"$BIN/apply-setup-proposals.sh" "$SETUP_DIR" "$REPORT" "$PRS_FILE" ||
+	echo "apply-setup-proposals.sh failed; see above." >&2
 "$BIN/apply-proposals.sh" "$PROPOSALS_DIR" "$REPOS_FILE" "$REPORT" "$PRS_FILE" ||
 	echo "apply-proposals.sh failed; see above." >&2
 PRS=0
@@ -378,13 +392,46 @@ if [ -n "$FINDINGS" ]; then
 	sed -i.bak "1s/.*/<!-- retro: findings=$FINDINGS prs=$PRS -->/" "$REPORT" && rm -f "$REPORT.bak"
 fi
 
-if [ "${FINDINGS:-0}" -gt 0 ]; then
-	notify "${FINDINGS} finding(s), ${PRS:-0} draft PR(s). Report: reports/$(basename "$REPORT")"
+# A click opens my open retro PRs when there are any to decide on, else the report.
+PULLS_URL='https://github.com/pulls?q=is%3Aopen+is%3Apr+author%3A%40me+in%3Atitle+%22Claude+retro%3A%22'
+if [ "$PRS" -gt 0 ]; then
+	notify "${FINDINGS:-?} finding(s), ${PRS} PR(s) to merge or close." "$PULLS_URL"
+elif [ "${FINDINGS:-0}" -gt 0 ]; then
+	notify "${FINDINGS} finding(s), no new PRs. Report: reports/$(basename "$REPORT")" "file://$REPORT"
 else
-	notify "Quiet day, no findings. Report: reports/$(basename "$REPORT")"
+	notify "Quiet day, no findings. Report: reports/$(basename "$REPORT")" "file://$REPORT"
 fi
 
 [ -n "$UNREADABLE" ] || record_run
 finish_slot
+
+# Fast-forward ~/dotfiles, so retro PRs I merged on GitHub are live by tomorrow. Only a clean checkout of
+# the default branch. Its post-merge hook re-runs install.sh, which restarts this very launchd job, so
+# the pull skips hooks and restows the claude package itself.
+sync_dotfiles() {
+	local branch default before
+	[ -d "$DOTFILES/.git" ] || return 0
+	branch="$(git -C "$DOTFILES" branch --show-current 2>/dev/null)"
+	default="$(git -C "$DOTFILES" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)"
+	default="${default#origin/}"
+	if [ "$branch" != "${default:-trunk}" ] || [ -n "$(git -C "$DOTFILES" status --porcelain 2>/dev/null)" ]; then
+		echo "~/dotfiles: not on ${default:-trunk} or not clean; not pulling."
+		return 0
+	fi
+	before="$(git -C "$DOTFILES" rev-parse HEAD)"
+	if ! GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes" \
+		limit 120 git -C "$DOTFILES" -c core.hooksPath=/dev/null pull --quiet --ff-only 2>&1; then
+		echo "~/dotfiles: pull --ff-only failed; not synced."
+		return 0
+	fi
+	[ "$(git -C "$DOTFILES" rev-parse HEAD)" != "$before" ] || return 0
+	echo "~/dotfiles: pulled $(git -C "$DOTFILES" rev-list --count "$before..HEAD") commit(s)."
+	if ! git -C "$DOTFILES" diff --quiet "$before" HEAD -- claude && command -v stow >/dev/null 2>&1; then
+		stow -d "$DOTFILES" -R claude 2>&1 || echo "~/dotfiles: stow -R claude failed."
+	fi
+	git -C "$DOTFILES" diff --quiet "$before" HEAD -- claude-retro ||
+		echo "~/dotfiles: claude-retro changed; run ~/claude-retro/install.sh to pick up schedule or launcher changes."
+}
+[ -n "$MANUAL_DAYS" ] || sync_dotfiles
 
 echo "[$(date '+%F %T')] retro done: findings=${FINDINGS:-?} prs=${PRS:-?}"
