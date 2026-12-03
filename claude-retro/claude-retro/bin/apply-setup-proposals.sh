@@ -95,11 +95,11 @@ settings_problem() {
 		$after[0] as $n
 		| def rules($s; $k): ($s.permissions[$k] // []);
 		# Allow rules must be read-only: Read, Grep or Glob, or a Bash rule for a command with no flag that writes
-		# or runs something (so not git diff/log/show, which take --output, nor svn diff/log, which take --diff-cmd).
+		# or runs something (so not git diff/log/show, which take --output, nor svn, whose --config-option can set a tunnel command).
 		def read_only: test("^(Read|Grep|Glob)(\\([^()]+\\))?$")
 			or (test("^Bash\\([^()]+\\)$") and (.[5:-1]
-				| (test("[;&|`$<>\\n]") | not)
-				and test("^(git (status|blame|rev-parse|ls-files)|gh (pr|issue|run) (view|list|diff|checks)|svn (status|info|cat)|ls|cat|head|tail|wc|grep|jq)( |:|$)")));
+				| (test("[;&|`$<>]|[[:cntrl:]]") | not)
+				and test("^(git (status|blame|rev-parse|ls-files)|gh (pr|issue|run) (view|list|diff|checks)|ls|cat|head|tail|wc|grep|jq)( |:|$)")));
 		[
 			(if ($o | del(.permissions)) != ($n | del(.permissions)) then "it changes settings outside permissions (hooks, env, plugins or others)" else empty end),
 			(if ($o.permissions | del(.allow, .deny, .ask)) != ($n.permissions | del(.allow, .deny, .ask)) then "it changes the permission mode or directories" else empty end),
@@ -121,14 +121,24 @@ frontmatter() {
 
 # Prints why a skill change isn't allowed, or nothing. $1 is the worktree. YAML has too many ways to spell a
 # key (quotes, flow maps, anchors, merge keys) to look for the risky ones, so every frontmatter line the
-# change adds or removes must be a plain one-line name or description.
+# change adds or removes must be a plain one-line name or description. YAML also breaks lines at CR, NEL,
+# U+2028 and U+2029, which line tools don't, so a skill file with any of those (or other control characters)
+# is refused outright.
 skill_problem() {
-	local wt="$1" p line
+	local wt="$1" p line value
 	for p in "${paths[@]}"; do
 		[[ "$p" == claude/.claude/skills/* ]] || continue
+		if LC_ALL=C grep -qE $'[\x01-\x08\x0b-\x1f\x7f]|\xc2\x85|\xe2\x80[\xa8\xa9]' "$wt/$p"; then
+			echo "\`$p\` contains control characters or Unicode line breaks"
+			return
+		fi
 		while IFS= read -r line; do
-			[[ "$line" =~ ^[\<\>]\ (name|description|argument-hint|when_to_use):\ [^\{\[\&\*\|\>\!\'\"\%\@\`]  ]] && continue
-			echo "it changes skill frontmatter in \`$p\` beyond a plain name or description"
+			# A plain scalar: starts with a letter, digit or parenthesis, and has no ": ", " #" or trailing ":".
+			if [[ "$line" =~ ^[\<\>]\ (name|description|argument-hint|when_to_use):\ ([A-Za-z0-9\(].*)$ ]]; then
+				value="${BASH_REMATCH[2]}"
+				[[ "$value" == *": "* || "$value" == *" #"* || "$value" == *: ]] || continue
+			fi
+			echo "it changes skill frontmatter in \`$p\` beyond a plain one-line name or description"
 			return
 		done < <(diff <(git -C "$wt" show "HEAD:$p" 2>/dev/null | frontmatter) <(frontmatter < "$wt/$p") | grep '^[<>]')
 	done

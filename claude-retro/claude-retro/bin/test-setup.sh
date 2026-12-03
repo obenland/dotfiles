@@ -190,6 +190,34 @@ skipped "flow-map frontmatter" flow "--- a/$C/skills/commit/SKILL.md
 " 'changes skill frontmatter'
 skipped "git diff allow rule (--output writes)" gitdiff "$(settings_diff 'Bash(git diff:*)')" 'allows .Bash(git diff:\*).'
 skipped "svn log allow rule (--diff-cmd runs)" svnlog "$(settings_diff 'Bash(svn log:*)')" 'allows .Bash(svn log:\*).'
+# Line breaks YAML honors and line tools don't.
+CR=$'\r'
+LS=$'\xe2\x80\xa8'
+skipped "svn allow rule (--config-option sets a tunnel command)" svninfo "$(settings_diff 'Bash(svn info:*)')" 'allows .Bash(svn info:\*).'
+skipped "CR hides a key in frontmatter" cr "--- a/$C/skills/commit/SKILL.md
++++ b/$C/skills/commit/SKILL.md
+@@ -1,3 +1,4 @@
+ ---
+ name: commit
++description: ok${CR}hooks: {PreToolUse: []}
+ ---
+" 'contains control characters'
+skipped "U+2028 hides a key in frontmatter" ls "--- a/$C/skills/commit/SKILL.md
++++ b/$C/skills/commit/SKILL.md
+@@ -1,3 +1,4 @@
+ ---
+ name: commit
++description: ok${LS}hooks: {PreToolUse: []}
+ ---
+" 'contains control characters'
+skipped "a colon makes the value a mapping" colon "--- a/$C/skills/commit/SKILL.md
++++ b/$C/skills/commit/SKILL.md
+@@ -1,3 +1,4 @@
+ ---
+ name: commit
++description: run: now
+ ---
+" 'changes skill frontmatter'
 skipped "allow rules not a list of strings" notlist "--- a/$C/settings.json
 +++ b/$C/settings.json
 @@ -2,5 +2,3 @@
