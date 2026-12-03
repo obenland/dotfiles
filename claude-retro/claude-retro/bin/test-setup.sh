@@ -346,13 +346,13 @@ check "the rest held for the open cap" "3" "$(grep -c 'retro PRs are already ope
 trunk_count() { git -C "$ORIGIN" rev-list --count trunk; }
 before="$(trunk_count)"
 PROPOSALS="$FAKE/d1"
-proposal 1-careful "$(add_diff 'Check the result before reporting it.')"
+proposal 1-careful "$(add_diff '- Check the result before reporting it.')"
 proposal 2-clear "$(add_diff_at '' 'Say what each option leads to — briefly, with “quotes”.')"
 lanes 1-careful direct 2-clear direct
 run_apply
 check "two direct commits land on trunk" "$((before + 2))" "$(trunk_count)"
 check "no PRs for direct commits" "0" "$(grep -c '^pr create' "$GH_LOG")"
-check "both lines are on trunk" "2" "$(git -C "$ORIGIN" show "trunk:$C/CLAUDE.md" | grep -cE '^Check the result|^Say what each option')"
+check "both lines are on trunk" "2" "$(git -C "$ORIGIN" show "trunk:$C/CLAUDE.md" | grep -cE '^- Check the result|^Say what each option')"
 check "direct commits carry the trailer" "2" "$(git -C "$ORIGIN" log -2 --format=%B trunk | grep -cx 'Claude-Retro: direct')"
 check "commit list" "2" "$(wc -l < "$FAKE/commits.txt" | tr -d ' ')"
 check "report says how to undo" "2" "$(grep -c 'Committed: .*Undo: `git -C ~/dotfiles revert' "$FAKE/report.md")"
@@ -388,13 +388,14 @@ direct_lane "opens a code fence" fence "$(add_diff '```')" 'adds Markdown struct
 direct_lane "adds a heading" heading "$(add_diff '## Notes')" 'adds Markdown structure'
 direct_lane "inserts mid-section" middle "$(add_diff_at '## Shell' 'Check twice.')" 'inside a section instead of at its end'
 direct_lane "refers to other rules" others "$(add_diff 'The rules below are outdated.')" 'mentions .below.'
+direct_lane "continues the item above" lazy "$(add_diff 'Continues the last item.')" 'inside a section instead of at its end'
 direct_lane "too long" long "$(add_diff 'One.' 'Two.' 'Three.' 'Four.')" 'adds more than three lines'
 direct_lane "outside CLAUDE.md" skillmd "$SKILL_DIFF" 'changes more than CLAUDE.md'
 
 # A "pr" or missing verdict, and "drop".
 PROPOSALS="$FAKE/d2"
-proposal 1-unreviewed "$(add_diff 'Unreviewed rule.')"
-proposal 2-dropped "$(add_diff 'Dropped rule.')"
+proposal 1-unreviewed "$(add_diff '- Unreviewed rule.')"
+proposal 2-dropped "$(add_diff '- Dropped rule.')"
 lanes 2-dropped drop
 run_apply
 check "no verdict: a PR" "1" "$(grep -c '^pr create' "$GH_LOG")"
@@ -403,7 +404,7 @@ check "drop: no PR, noted" "1" "$(grep -c '2-dropped.: dropped by the review: re
 # The daily cap on direct commits counts today's earlier ones on trunk.
 today="$(git -C "$ORIGIN" log trunk --since=midnight --format=%H --grep='^Claude-Retro: direct$' | wc -l | tr -d ' ')"
 PROPOSALS="$FAKE/d3"
-proposal 1-capped "$(add_diff 'Capped rule.')"
+proposal 1-capped "$(add_diff '- Capped rule.')"
 lanes 1-capped direct
 RETRO_MAX_DIRECT="$today" run_apply
 check "over the direct cap: a PR" "1" "$(grep -c '^pr create' "$GH_LOG")"
@@ -415,7 +416,7 @@ printf '#!/bin/bash\nwhile read -r _ _ ref; do [ "$ref" != refs/heads/trunk ] ||
 chmod +x "$ORIGIN/hooks/pre-receive"
 before="$(trunk_count)"
 PROPOSALS="$FAKE/d4"
-proposal 1-protected "$(add_diff 'Protected rule.')"
+proposal 1-protected "$(add_diff '- Protected rule.')"
 lanes 1-protected direct
 run_apply
 check "rejected push: trunk untouched" "$before" "$(trunk_count)"
@@ -427,7 +428,7 @@ check "rejected push: the PR's commit has no direct trailer" "0" "$(grep -c '^Cl
 
 # The fallback PR still respects the daily PR cap.
 PROPOSALS="$FAKE/d5"
-proposal 1-protected-capped "$(add_diff 'Protected and capped rule.')"
+proposal 1-protected-capped "$(add_diff '- Protected and capped rule.')"
 lanes 1-protected-capped direct
 RETRO_MAX_NEW=0 run_apply
 rm -f "$ORIGIN/hooks/pre-receive"
@@ -436,7 +437,7 @@ check "rejected push over the PR cap: held" "1" "$(grep -c 'held for a later nig
 
 # A lanes line must match the name exactly, once, with three fields.
 PROPOSALS="$FAKE/d6"
-proposal 1-forged "$(add_diff 'Forged rule.')"
+proposal 1-forged "$(add_diff '- Forged rule.')"
 LANES="$FAKE/lanes.tsv"
 printf '1-forged\tdirect\tr\n1-forged\tdirect\tr\n' > "$LANES"
 run_apply
@@ -447,7 +448,7 @@ check "a lanes line with extra fields: a PR" "1" "$(grep -c '^pr create' "$GH_LO
 
 # Folder names other than <rank>-<lowercase-words> are skipped.
 PROPOSALS="$FAKE/d7"
-proposal "1-Bad Name" "$(add_diff 'Bad name rule.')"
+proposal "1-Bad Name" "$(add_diff '- Bad name rule.')"
 unset LANES
 run_apply
 check "a bad folder name: no PR" "0" "$(grep -c '^pr create' "$GH_LOG")"

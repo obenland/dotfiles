@@ -220,7 +220,9 @@ direct_problem() {
 	if ! awk 'NR == FNR { line[FNR] = $0; total = FNR; next }
 		/^@@/ { split($3, a, ","); first = substr(a[1], 2); n = (2 in a) ? a[2] : 1; next_line = first + n
 			if (next_line <= total && line[next_line] !~ /^[[:space:]]*$/ && line[next_line] !~ /^#/) bad = 1
-			if (first > 1 && line[first - 1] ~ /^#/) bad = 1 }
+			if (first > 1 && line[first - 1] ~ /^#/) bad = 1
+			# Right after text, only a new "- " item: a plain line would continue the existing paragraph or item.
+			if (first > 1 && line[first - 1] !~ /^[[:space:]]*$/ && line[first] !~ /^- /) bad = 1 }
 		END { exit bad }' "$DIRECT_DIR/claude/.claude/CLAUDE.md" <(diff -U0 "$DIRECT_DIR/old.md" "$DIRECT_DIR/claude/.claude/CLAUDE.md"); then
 		echo "it inserts lines inside a section instead of at its end"
 		return
