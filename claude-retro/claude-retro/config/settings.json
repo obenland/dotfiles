@@ -18,6 +18,8 @@
       "Edit(~/claude-retro/launchd/**)",
       "Edit(~/claude-retro/run.sh)",
       "Edit(~/claude-retro/prompt.md)",
+      "Edit(~/claude-retro/review-prompt.md)",
+      "Edit(~/claude-retro/README.md)",
       "Edit(~/claude-retro/worktrees/**)",
       "Read(~/.ssh/**)",
       "Read(~/.aws/**)",

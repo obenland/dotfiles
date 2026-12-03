@@ -92,6 +92,8 @@ REPOS_FILE="$RETRO_DIR/work/repos-$TODAY$SUFFIX.txt"
 RETRO_PRS_FILE="$RETRO_DIR/work/retro-prs-$TODAY$SUFFIX.txt"
 PROPOSALS_DIR="$RETRO_DIR/work/proposals-$TODAY$SUFFIX"
 SETUP_DIR="$RETRO_DIR/work/setup-proposals-$TODAY$SUFFIX"
+LANES_FILE="$RETRO_DIR/work/setup-lanes-$TODAY$SUFFIX.tsv"
+COMMITS_FILE="$RETRO_DIR/work/commits-$TODAY$SUFFIX.txt"
 PRS_FILE="$RETRO_DIR/work/prs-$TODAY$SUFFIX.txt"
 REPORT="$RETRO_DIR/reports/$TODAY$SUFFIX.md"
 BIN="$RETRO_DIR/bin"
@@ -131,7 +133,7 @@ trap failed ERR
 
 mkdir -p "$RETRO_DIR/work" "$RETRO_DIR/reports" "$RETRO_DIR/worktrees" "$RETRO_DIR/logs"
 
-for script in apply-proposals.sh apply-setup-proposals.sh repo-remotes.sh; do
+for script in apply-proposals.sh apply-setup-proposals.sh review-setup-proposals.sh repo-remotes.sh; do
 	[ -x "$BIN/$script" ] || { echo "Missing or non-executable $BIN/$script" >&2; exit 1; }
 done
 
@@ -241,6 +243,13 @@ python3 -I "$RETRO_DIR/bin/retro-digest.py" --since "$CUTOFF" < "$SESSIONS_FILE"
 	notify "Some transcripts could not be read. See ~/claude-retro/logs/."
 }
 
+# The review step checks its evidence against my typed messages, so it reads copies of the digests that the
+# headless run can't write (it may write anywhere in work/). Copies older than MAX_DAYS are pruned.
+TRUSTED_DIGESTS="$STATE_DIR/digests"
+mkdir -p "$TRUSTED_DIGESTS"
+cp "$DIGEST_FILE" "$TRUSTED_DIGESTS/"
+find "$TRUSTED_DIGESTS" -name 'digest-*.jsonl' -mtime +"$MAX_DAYS" -delete 2>/dev/null || true
+
 # What changed in the personal setup lately, so the run can tell applied, reverted and still-open
 # suggestions apart instead of proposing the same thing every night.
 {
@@ -314,6 +323,7 @@ printf '%s\n' "${ADD_DIRS[@]-}" > "$REPOS_FILE"
 
 mkdir -p "$PROPOSALS_DIR" "$SETUP_DIR"
 find "$PROPOSALS_DIR" "$SETUP_DIR" -mindepth 1 -delete
+rm -f "$LANES_FILE" "$COMMITS_FILE"
 
 # With CLAUDE_CODE_SUBPROCESS_ENV_SCRUB set, allow rules must be passed on the command line;
 # the copy in config/settings.json alone is not applied.
@@ -340,7 +350,7 @@ Run details (added by run.sh):
 - Past retro PRs: $RETRO_PRS_FILE
 - Repos you may propose PRs for: $REPOS_FILE
 - PR proposals go in: $PROPOSALS_DIR/
-- Setup PR proposals go in: $SETUP_DIR/
+- Setup proposals go in: $SETUP_DIR/
 - Earlier reports: $RETRO_DIR/reports/
 - Unreadable transcripts: ${UNREADABLE:-none}
 - Write the report to: $REPORT"
@@ -378,27 +388,44 @@ fi
 # The prompt asks for a first line like: <!-- retro: findings=3 -->
 FINDINGS="$(sed -n '1s/.*findings=\([0-9]*\).*/\1/p' "$REPORT")"
 
-# Proposals become PRs here, without the Claude token in the environment of git hooks.
+# A separate, tool-less review decides how each setup proposal is applied: committed directly, a PR, or
+# dropped. It sees the proposals, CLAUDE.md and my typed messages from the last MAX_DAYS of digests, never a
+# transcript. It runs after the main run, which therefore can't write its lanes file, and reads the digest
+# copies made before the main run.
+DIGESTS=()
+while IFS= read -r digest; do
+	DIGESTS+=("$digest")
+done < <(find "$TRUSTED_DIGESTS" -name 'digest-*.jsonl' | sort)
+"$BIN/review-setup-proposals.sh" "$SETUP_DIR" "$LANES_FILE" "$DOTFILES/claude/.claude/CLAUDE.md" ${DIGESTS[@]+"${DIGESTS[@]}"} ||
+	echo "review-setup-proposals.sh failed; every setup proposal becomes a PR." >&2
+
+# Proposals become commits and PRs here, without the Claude token in the environment of git hooks.
 # The run can write anywhere in work/, so the repo list and PR list are rewritten from this script's own state.
 unset CLAUDE_CODE_OAUTH_TOKEN
 printf '%s\n' "${ADD_DIRS[@]-}" > "$REPOS_FILE"
-rm -f "$PRS_FILE"
-"$BIN/apply-setup-proposals.sh" "$SETUP_DIR" "$REPORT" "$PRS_FILE" ||
+rm -f "$PRS_FILE" "$COMMITS_FILE"
+"$BIN/apply-setup-proposals.sh" "$SETUP_DIR" "$REPORT" "$PRS_FILE" "$LANES_FILE" "$COMMITS_FILE" ||
 	echo "apply-setup-proposals.sh failed; see above." >&2
 "$BIN/apply-proposals.sh" "$PROPOSALS_DIR" "$REPOS_FILE" "$REPORT" "$PRS_FILE" ||
 	echo "apply-proposals.sh failed; see above." >&2
 PRS=0
 [ ! -s "$PRS_FILE" ] || PRS="$(wc -l < "$PRS_FILE" | tr -d ' ')"
+COMMITS=0
+[ ! -s "$COMMITS_FILE" ] || COMMITS="$(wc -l < "$COMMITS_FILE" | tr -d ' ')"
 
-# Record the PR count in the marker line too, so the report alone says what happened.
+# Record the counts in the marker line too, so the report alone says what happened.
 if [ -n "$FINDINGS" ]; then
-	sed -i.bak "1s/.*/<!-- retro: findings=$FINDINGS prs=$PRS -->/" "$REPORT" && rm -f "$REPORT.bak"
+	sed -i.bak "1s/.*/<!-- retro: findings=$FINDINGS prs=$PRS commits=$COMMITS -->/" "$REPORT" && rm -f "$REPORT.bak"
 fi
 
 # A click opens my open retro PRs when there are any to decide on, else the report.
 PULLS_URL='https://github.com/pulls?q=is%3Aopen+is%3Apr+author%3A%40me+in%3Atitle+%22Claude+retro%3A%22'
+COMMITTED_TEXT=""
+[ "$COMMITS" -eq 0 ] || COMMITTED_TEXT=" ${COMMITS} rule(s) committed to dotfiles; revert any you don't want."
 if [ "$PRS" -gt 0 ]; then
-	notify "${FINDINGS:-?} finding(s), ${PRS} new or updated retro PR(s) to review." "$PULLS_URL"
+	notify "${FINDINGS:-?} finding(s), ${PRS} new or updated retro PR(s) to review.${COMMITTED_TEXT}" "$PULLS_URL"
+elif [ "$COMMITS" -gt 0 ]; then
+	notify "${FINDINGS:-?} finding(s).${COMMITTED_TEXT}" "file://$REPORT"
 elif [ "${FINDINGS:-0}" -gt 0 ]; then
 	notify "${FINDINGS} finding(s), no new PRs. Report: reports/$(basename "$REPORT")" "file://$REPORT"
 else
@@ -438,4 +465,4 @@ sync_dotfiles() {
 # The report and PRs are done by now, so a failed sync is logged and never fails the run.
 [ -n "$MANUAL_DAYS" ] || sync_dotfiles || echo "~/dotfiles: sync failed; not synced."
 
-echo "[$(date '+%F %T')] retro done: findings=${FINDINGS:-?} prs=${PRS:-?}"
+echo "[$(date '+%F %T')] retro done: findings=${FINDINGS:-?} prs=${PRS:-?} commits=${COMMITS:-?}"

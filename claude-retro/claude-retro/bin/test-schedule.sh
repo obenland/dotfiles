@@ -16,7 +16,7 @@ mkdir -p "$FAKE/claude-retro/bin" "$FAKE/.local/bin" "$FAKE/.claude/projects"
 cp "$SRC/run.sh" "$FAKE/claude-retro/"
 cp -R "$SRC/config" "$FAKE/claude-retro/"
 cp "$SRC/bin/lib.sh" "$FAKE/claude-retro/bin/"
-for script in apply-proposals.sh apply-setup-proposals.sh repo-remotes.sh; do
+for script in apply-proposals.sh apply-setup-proposals.sh review-setup-proposals.sh repo-remotes.sh; do
 	printf '#!/bin/bash\nexit 0\n' > "$FAKE/claude-retro/bin/$script"
 done
 

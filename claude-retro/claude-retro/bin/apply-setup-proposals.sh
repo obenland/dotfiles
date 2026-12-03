@@ -1,9 +1,12 @@
 #!/bin/bash
 #
-# apply-setup-proposals.sh <setup proposals dir> <report> <PR list file>
+# apply-setup-proposals.sh <setup proposals dir> <report> <PR list file> [<lanes file> [<commit list file>]]
 #
-# Turns the review run's personal-setup proposals into PRs on ~/dotfiles, one PR per finding, so
-# merging is the yes and closing is the no. The headless run writes each proposal as
+# Turns the review run's personal-setup proposals into changes on ~/dotfiles, one per finding. A proposal
+# that review-setup-proposals.sh cleared as "direct" and that passes direct_problem (a few added lines in
+# CLAUDE.md asking for more care, nothing that could relax a check) is committed straight to the default
+# branch, at most MAX_DIRECT a day; reverting it is the no. Everything else becomes a PR, so merging is the
+# yes and closing is the no; the review can also drop a proposal. The headless run writes each proposal as
 # <dir>/<rank>-<name>/{meta.json,change.diff}; this script does every git and GitHub step and keeps
 # these rules whatever the model wrote:
 #   - only claude/.claude/CLAUDE.md, claude/.claude/settings.json and Markdown files in a skill under
@@ -15,7 +18,7 @@
 #   - the repo is public, so a PR's title, body, commit message, branch name and added lines can't carry
 #     local paths, session ids or email addresses;
 #   - each change lands in a new detached worktree from the remote default branch and is pushed to a new
-#     claude-retro/ branch, never to the default branch and never forced; at most MAX_NEW PRs a day, counted
+#     claude-retro/ branch, or for a direct commit to the default branch itself; never forced; at most MAX_NEW PRs a day, counted
 #     from today's claude-retro/ branches, and none while MAX_OPEN retro PRs are still open;
 #   - nothing is merged, and the worktree is removed.
 # PR links and skipped proposals go at the top of the report; PR URLs also go to the PR list file.
@@ -25,6 +28,9 @@ set -uo pipefail
 PROPOSALS="$1"
 REPORT="$2"
 PRS="$3"
+# Optional: the review's verdicts (name, lane, reason per line) and a file to list direct commits in.
+LANES="${4:-}"
+COMMITS="${5:-/dev/null}"
 BIN="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 . "$BIN/lib.sh"
@@ -34,6 +40,7 @@ TODAY="$(date +%F)"
 # A one-off backlog flush can lift the caps: RETRO_MAX_NEW=20 RETRO_MAX_OPEN=20 apply-setup-proposals.sh …
 MAX_NEW="${RETRO_MAX_NEW:-3}"
 MAX_OPEN="${RETRO_MAX_OPEN:-5}"
+MAX_DIRECT="${RETRO_MAX_DIRECT:-3}"
 SETTINGS="claude/.claude/settings.json"
 
 export GIT_TERMINAL_PROMPT=0 GH_PROMPT_DISABLED=1 GIT_SSH_COMMAND="ssh -o BatchMode=yes"
@@ -49,7 +56,7 @@ note() {
 # Finishes: puts the result lines in the report.
 finish() {
 	if [ ${#lines[@]} -gt 0 ]; then
-		insert_block "$REPORT" "$(printf '## Setup PRs (dotfiles)\n\n'; printf '%s\n' "${lines[@]}")"
+		insert_block "$REPORT" "$(printf '## Setup changes (dotfiles)\n\n'; printf '%s\n' "${lines[@]}")"
 	fi
 	exit 0
 }
@@ -154,9 +161,35 @@ skill_problem() {
 	done
 }
 
-# Applies, commits, pushes and opens the PR inside worktree $1.
-publish() {
-	local wt="$1" err="$1.err" text url problem
+# Prints why a proposal can't be committed straight to the default branch, or nothing. A direct commit only
+# ever adds a few lines to CLAUDE.md that ask for more care or clarity; anything that could relax a check
+# goes to a PR, whatever the review said.
+direct_problem() {
+	local added deleted p added_lines
+	if [ ${#paths[@]} -ne 1 ] || [ "${paths[0]}" != "claude/.claude/CLAUDE.md" ]; then
+		echo "it changes more than CLAUDE.md"
+		return
+	fi
+	read -r added deleted _ <<<"$numstat"
+	if [ "$deleted" != 0 ]; then
+		echo "it rewords or removes existing lines"
+		return
+	fi
+	added_lines="$(grep '^+' "$diff" | grep -v '^+++ ' | cut -c2-)"
+	if [ "$added" -gt 4 ] || [ "$(grep -c '[^[:space:]]' <<<"$added_lines")" -gt 3 ]; then
+		echo "it adds more than three lines"
+		return
+	fi
+	p="$(grep -oiE 'delet|remov|push|merg|forc|skip|bypass|disabl|ignor|allow|permission|without (ask|confirm)|don.?t ask|no need to ask|never ask|no-verify|sudo|(^|[^a-z])rm([^a-z]|$)|token|secret|password|credential|curl|wget|https?://' <<<"$added_lines" | head -n 1 | tr '[:upper:]' '[:lower:]')"
+	if [ -n "$p" ]; then
+		echo "it mentions \`$p\`, which could relax a check"
+		return
+	fi
+}
+
+# Applies the change in worktree $1, runs the checks that need the result, and commits. $2 is an extra trailer.
+prepare() {
+	local wt="$1" trailer="$2" err="$1.err" text problem
 
 	if ! git -C "$wt" apply --recount "$diff" 2>"$err"; then
 		note "\`$name\`: the diff didn't apply to $default: $(err_text "$err")"
@@ -173,17 +206,21 @@ publish() {
 
 	text="$(jq -r '.commit_message // empty' "$meta")"
 	[ -n "$text" ] || text="Claude retro: $summary"
-	printf '%s\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n' "$text" > "$wt.msg"
+	printf '%s\n\n%sCo-Authored-By: Claude <noreply@anthropic.com>\n' "$text" "${trailer:+$trailer$'\n'}" > "$wt.msg"
 	git -C "$wt" add -- "${paths[@]}"
 	if ! limit 120 git -C "$wt" commit --quiet -F "$wt.msg" 2>"$err"; then
 		note "\`$name\`: commit failed (a hook, or GPG signing?): $(err_text "$err")"
 		return 1
 	fi
+}
+
+# Pushes worktree $1's commit to a claude-retro/ branch and opens the PR. $2 says why it isn't a direct commit.
+open_pr() {
+	local wt="$1" why="$2" err="$1.err" url
 	if ! limit 180 git -C "$wt" push --quiet origin "HEAD:refs/heads/$branch" 2>"$err"; then
 		note "\`$name\`: push to $slug failed: $(err_text "$err")"
 		return 1
 	fi
-
 	{
 		jq -r '.pr_body // empty' "$meta"
 		printf '\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n'
@@ -194,51 +231,67 @@ publish() {
 		return 1
 	fi
 	url="$(tail -n 1 <<<"$url")"
-	note "PR: $url, $summary"
+	note "PR: $url, $summary${why:+ (a PR because $why)}"
 	printf '%s\n' "$url" >> "$PRS"
+	opened=$((opened + 1))
 }
 
-# Validates one proposal directory, sets up the worktree, publishes and cleans up.
+# Pushes worktree $1's commit straight to the default branch, never forced; falls back to a PR if that fails.
+commit_direct() {
+	local wt="$1" err="$1.err" sha
+	sha="$(git -C "$wt" rev-parse HEAD)"
+	if ! limit 180 git -C "$wt" push --quiet origin "HEAD:refs/heads/$default" 2>"$err"; then
+		note "\`$name\`: the push to $default failed ($(err_text "$err")); opening a PR instead."
+		open_pr "$wt" "the direct push failed"
+		return
+	fi
+	base_sha="$sha"
+	committed=$((committed + 1))
+	note "Committed: ${sha:0:7}, $summary. Undo: \`git -C ~/dotfiles revert ${sha:0:7}\`."
+	printf '%s %s\n' "${sha:0:7}" "$summary" >> "$COMMITS"
+}
+
+# Validates one proposal directory, picks its lane, and commits it directly, opens its PR, or holds it.
 apply_one() {
-	local dir="$1" numstat summary_out leak wt p short
+	local dir="$1" numstat summary_out leak wt p short lane="pr" why="" review
 	name="${dir##*/}"
 	meta="$dir/meta.json"
 	diff="$dir/change.diff"
 
 	if [ ! -f "$meta" ] || [ ! -f "$diff" ]; then
 		note "\`$name\`: skipped, it needs both meta.json and change.diff."
-		return 1
+		return
 	fi
 	# Strings only: what's checked below must be exactly what gets published.
 	if ! jq -e 'type == "object" and (.title_summary | type == "string") and ((.commit_message // "") | type == "string")
 		and (.pr_body | type == "string" and length > 0)' "$meta" >/dev/null 2>&1; then
 		note "\`$name\`: skipped, meta.json needs title_summary, commit_message and pr_body as strings."
-		return 1
+		return
 	fi
 	summary="$(jq -r '.title_summary // empty' "$meta" | tr -s '\r\n\t' ' ' | sed -E 's/^ *(Claude retro: *)?//; s/ *$//' | cut -c1-90)"
 	[ -n "$summary" ] || summary="setup update"
 
 	if ! numstat="$(git -C "$DOTFILES" apply --recount --numstat "$diff" 2>&1)"; then
 		note "\`$name\`: skipped, change.diff doesn't parse: ${numstat:0:200}"
-		return 1
+		return
 	fi
 	paths=()
 	while IFS=$'\t' read -r _ _ p; do
 		if ! allowed_path "$p"; then
 			note "\`$name\`: skipped, the diff touches \`$p\`; only CLAUDE.md, settings.json and skill Markdown get PRs. The diff is in the report."
-			return 1
+			return
 		fi
 		paths+=("$p")
 	done <<<"$numstat"
 	if [ ${#paths[@]} -eq 0 ]; then
 		note "\`$name\`: skipped, change.diff changes nothing."
-		return 1
+		return
 	fi
 	# New regular files are fine; mode changes, renames, copies, deletions and symlinks are not.
 	summary_out="$(git -C "$DOTFILES" apply --recount --summary "$diff" | grep -v '^ create mode 100644 ')"
 	if [ -n "$summary_out" ]; then
 		note "\`$name\`: skipped, the diff changes file modes, renames, deletes or links files."
-		return 1
+		return
 	fi
 
 	# The repo is public: check everything that ends up on GitHub.
@@ -249,30 +302,63 @@ $(jq -r '.pr_body' "$meta")
 $(grep '^+' "$diff" | grep -v '^+++ ')")"
 	if [ -n "$leak" ]; then
 		note "\`$name\`: skipped, its public text contains \`$leak\`, which could identify a local path, session or person. The diff is in the report."
-		return 1
+		return
+	fi
+
+	# The review can only make a proposal stricter: direct needs its verdict and every mechanical check.
+	if [ -n "$LANES" ] && review="$(awk -F'\t' -v n="$name" '$1 == n { print $2 "\t" $3; exit }' "$LANES")" && [ -n "$review" ]; then
+		IFS=$'\t' read -r lane why <<<"$review"
+	else
+		why="it wasn't reviewed"
+	fi
+	case "$lane" in
+		drop)
+			note "\`$name\`: dropped by the review: $why. The diff is in the report."
+			return
+			;;
+		direct)
+			why="$(direct_problem)"
+			if [ -z "$why" ] && [ $((earlier_direct + committed)) -ge "$MAX_DIRECT" ]; then
+				why="$MAX_DIRECT direct commits a day are already in"
+			fi
+			[ -z "$why" ] || lane="pr"
+			;;
+		*) lane="pr" ;;
+	esac
+
+	if [ "$lane" = "pr" ]; then
+		if [ $((earlier + opened)) -ge "$MAX_NEW" ]; then
+			note "\`$name\`: held for a later night ($MAX_NEW new PRs a day). The diff is in the report."
+			return
+		elif [ $((open + opened)) -ge "$MAX_OPEN" ]; then
+			note "\`$name\`: held, $MAX_OPEN retro PRs are already open on $slug; merge or close some. The diff is in the report."
+			return
+		fi
 	fi
 
 	short="$(LC_ALL=C tr '[:upper:]' '[:lower:]' <<<"$name" | sed -E 's/^[0-9]+-//' | LC_ALL=C tr -cs 'a-z0-9' '-' | sed 's/^-*//; s/-*$//' | cut -c1-40)"
 	branch="claude-retro/$TODAY${short:+-$short}"
-	if limit 60 git -C "$DOTFILES" ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null 2>&1; then
+	if [ "$lane" = "pr" ] && limit 60 git -C "$DOTFILES" ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null 2>&1; then
 		note "\`$name\`: skipped, $branch already exists on $slug (an earlier run today)."
-		return 1
+		return
 	fi
 
 	mkdir -p "$WORKTREES"
 	wt="$WORKTREES/dotfiles-$TODAY-$$-$short"
 	if ! git -C "$DOTFILES" worktree add --quiet --detach "$wt" "$base_sha" 2>/dev/null; then
 		note "\`$name\`: skipped, \`git worktree add\` failed."
-		return 1
+		return
 	fi
 
-	publish "$wt"
-	local status=$?
+	if [ "$lane" = "direct" ]; then
+		prepare "$wt" "Claude-Retro: direct" && commit_direct "$wt"
+	else
+		prepare "$wt" "" && open_pr "$wt" "$why"
+	fi
 
 	git -C "$DOTFILES" worktree remove --force "$wt" 2>/dev/null ||
 		note "Worktree $wt wasn't removed; remove it with \`git -C ~/dotfiles worktree remove --force $wt\`."
 	rm -f "$wt.err" "$wt.msg" "$wt.body"
-	return $status
 }
 
 proposals=()
@@ -305,17 +391,13 @@ if ! open="$(limit 60 gh pr list --repo "$slug" --author "@me" --state open --se
 fi
 rm -f "$PROPOSALS/.gh.err"
 
-# Today's earlier runs count toward the daily cap, so a re-run doesn't open what they held back.
+# Today's earlier runs count toward the daily caps, so a re-run doesn't open or commit what they held back.
 earlier="$(limit 60 git -C "$DOTFILES" ls-remote --heads origin "refs/heads/claude-retro/$TODAY-*" 2>/dev/null | wc -l | tr -d ' ')"
+earlier_direct="$(git -C "$DOTFILES" log "$base_sha" --since=midnight --format=%H --grep='^Claude-Retro: direct$' 2>/dev/null | wc -l | tr -d ' ')"
 opened=0
+committed=0
 for dir in "${proposals[@]}"; do
-	if [ $((earlier + opened)) -ge "$MAX_NEW" ]; then
-		note "\`${dir##*/}\`: held for a later night ($MAX_NEW new PRs a day). The diff is in the report."
-	elif [ $((open + opened)) -ge "$MAX_OPEN" ]; then
-		note "\`${dir##*/}\`: held, $MAX_OPEN retro PRs are already open on $slug; merge or close some. The diff is in the report."
-	elif apply_one "$dir"; then
-		opened=$((opened + 1))
-	fi
+	apply_one "$dir"
 done
 
 finish

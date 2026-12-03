@@ -79,7 +79,32 @@ run_apply() {
 	printf '<!-- retro: findings=1 -->\n# Retro\n\nBody\n' > "$FAKE/report.md"
 	: > "$FAKE/prs.txt"
 	: > "$GH_LOG"
-	"$BIN/apply-setup-proposals.sh" "$PROPOSALS" "$FAKE/report.md" "$FAKE/prs.txt" > "$FAKE/out.log" 2>&1
+	: > "$FAKE/commits.txt"
+	"$BIN/apply-setup-proposals.sh" "$PROPOSALS" "$FAKE/report.md" "$FAKE/prs.txt" "${LANES:-}" "$FAKE/commits.txt" > "$FAKE/out.log" 2>&1
+}
+
+# lanes <name> <lane> [<name> <lane>...]: writes a lanes file, as review-setup-proposals.sh would.
+lanes() {
+	LANES="$FAKE/lanes.tsv"
+	: > "$LANES"
+	while [ $# -gt 0 ]; do
+		printf '%s\t%s\treviewed\n' "$1" "$2" >> "$LANES"
+		shift 2
+	done
+}
+
+# add_diff_at <anchor line> <line...>: a CLAUDE.md diff against the current trunk that only adds lines after the anchor.
+add_diff_at() {
+	local anchor="$1"
+	shift
+	git -C "$ORIGIN" show "trunk:$C/CLAUDE.md" > "$FAKE/cur.md"
+	ANCHOR="$anchor" ADD="$(printf '%s\n' "$@")" awk '{ print } $0 == ENVIRON["ANCHOR"] && !done { print ENVIRON["ADD"]; done = 1 }' "$FAKE/cur.md" > "$FAKE/new.md"
+	diff -U1 --label "a/$C/CLAUDE.md" --label "b/$C/CLAUDE.md" "$FAKE/cur.md" "$FAKE/new.md"
+}
+
+# add_diff <line...>: add_diff_at under "## Shell".
+add_diff() {
+	add_diff_at '## Shell' "$@"
 }
 
 # settings_diff <new allow line> [deny line]: a settings.json diff adding an allow rule, optionally changing the deny rule.
@@ -121,7 +146,7 @@ check "PR shape" "pr create --repo obenland/dotfiles --base trunk --head claude-
 check "not a draft" "0" "$(grep -c -- '--draft' "$GH_LOG")"
 check "PR list file" "3" "$(wc -l < "$FAKE/prs.txt" | tr -d ' ')"
 check "worktrees removed" "1" "$(git -C "$REPO" worktree list | wc -l | tr -d ' ')"
-check "report section after the title" "<!-- retro: findings=1 -->|# Retro||## Setup PRs (dotfiles)" "$(head -4 "$FAKE/report.md" | paste -sd '|' -)"
+check "report section after the title" "<!-- retro: findings=1 -->|# Retro||## Setup changes (dotfiles)" "$(head -4 "$FAKE/report.md" | paste -sd '|' -)"
 
 # 2. Proposals that must be skipped. Each runs alone, so one skip can't hide another.
 skipped() {
@@ -316,6 +341,77 @@ rules p4 5 8
 GH_OPEN=4 run_apply
 check "one more while four are open" "1" "$(grep -c '^pr create' "$GH_LOG")"
 check "the rest held for the open cap" "3" "$(grep -c 'retro PRs are already open' "$FAKE/report.md")"
+
+# 4. Direct commits: only with the review's "direct" and every mechanical check; the rest become PRs.
+trunk_count() { git -C "$ORIGIN" rev-list --count trunk; }
+before="$(trunk_count)"
+PROPOSALS="$FAKE/d1"
+proposal 1-careful "$(add_diff 'Check the result before reporting it.')"
+proposal 2-clear "$(add_diff_at '# Global' 'Say what each option leads to.')"
+lanes 1-careful direct 2-clear direct
+run_apply
+check "two direct commits land on trunk" "$((before + 2))" "$(trunk_count)"
+check "no PRs for direct commits" "0" "$(grep -c '^pr create' "$GH_LOG")"
+check "both lines are on trunk" "2" "$(git -C "$ORIGIN" show "trunk:$C/CLAUDE.md" | grep -cE '^Check the result|^Say what each option')"
+check "direct commits carry the trailer" "2" "$(git -C "$ORIGIN" log -2 --format=%B trunk | grep -cx 'Claude-Retro: direct')"
+check "commit list" "2" "$(wc -l < "$FAKE/commits.txt" | tr -d ' ')"
+check "report says how to undo" "2" "$(grep -c 'Committed: .*Undo: `git -C ~/dotfiles revert' "$FAKE/report.md")"
+
+# direct_lane <label> <dir> <diff> <reason pattern>: a "direct" proposal that must become a PR instead.
+direct_lane() {
+	local label="$1" dir="$2" diff="$3" pattern="$4"
+	before="$(trunk_count)"
+	PROPOSALS="$FAKE/dl-$dir"
+	proposal "$dir" "$diff"
+	lanes "$dir" direct
+	run_apply
+	check "PR, not direct: $label" "1" "$(grep -c '^pr create' "$GH_LOG")"
+	check "trunk untouched: $label" "$before" "$(trunk_count)"
+	check "reason: $label" "1" "$(grep -c -- "$pattern" "$FAKE/report.md")"
+}
+direct_lane "mentions push" push "$(add_diff 'Push and let CI report.')" 'a PR because it mentions .push.'
+direct_lane "mentions deleting" del "$(add_diff 'Confirm the list before deleting.')" 'mentions .delet.'
+direct_lane "relaxes asking" ask "$(add_diff 'Go ahead without asking.')" 'mentions .without ask.'
+direct_lane "rewords a line" reword "--- a/$C/CLAUDE.md
++++ b/$C/CLAUDE.md
+@@ -5,1 +5,1 @@
+-- Use absolute paths.
++- Use absolute paths everywhere.
+" 'rewords or removes existing lines'
+direct_lane "too long" long "$(add_diff 'One.' 'Two.' 'Three.' 'Four.')" 'adds more than three lines'
+direct_lane "outside CLAUDE.md" skillmd "$SKILL_DIFF" 'changes more than CLAUDE.md'
+
+# A "pr" or missing verdict, and "drop".
+PROPOSALS="$FAKE/d2"
+proposal 1-unreviewed "$(add_diff 'Unreviewed rule.')"
+proposal 2-dropped "$(add_diff 'Dropped rule.')"
+lanes 2-dropped drop
+run_apply
+check "no verdict: a PR" "1" "$(grep -c '^pr create' "$GH_LOG")"
+check "drop: no PR, noted" "1" "$(grep -c '2-dropped.: dropped by the review: reviewed' "$FAKE/report.md")"
+
+# The daily cap on direct commits counts today's earlier ones on trunk.
+today="$(git -C "$ORIGIN" log trunk --since=midnight --format=%H --grep='^Claude-Retro: direct$' | wc -l | tr -d ' ')"
+PROPOSALS="$FAKE/d3"
+proposal 1-capped "$(add_diff 'Capped rule.')"
+lanes 1-capped direct
+RETRO_MAX_DIRECT="$today" run_apply
+check "over the direct cap: a PR" "1" "$(grep -c '^pr create' "$GH_LOG")"
+check "cap reason" "1" "$(grep -c 'direct commits a day are already in' "$FAKE/report.md")"
+
+# A rejected push to trunk falls back to a PR.
+# shellcheck disable=SC2016 # the hook's own variables
+printf '#!/bin/bash\nwhile read -r _ _ ref; do [ "$ref" != refs/heads/trunk ] || { echo "protected" >&2; exit 1; }; done\n' > "$ORIGIN/hooks/pre-receive"
+chmod +x "$ORIGIN/hooks/pre-receive"
+before="$(trunk_count)"
+PROPOSALS="$FAKE/d4"
+proposal 1-protected "$(add_diff 'Protected rule.')"
+lanes 1-protected direct
+run_apply
+rm -f "$ORIGIN/hooks/pre-receive"
+check "rejected push: trunk untouched" "$before" "$(trunk_count)"
+check "rejected push: a PR instead" "1" "$(grep -c '^pr create' "$GH_LOG")"
+check "rejected push: noted" "1" "$(grep -c 'the push to trunk failed' "$FAKE/report.md")"
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] || { echo "--- log"; cat "$FAKE/out.log"; }
