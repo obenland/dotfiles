@@ -1,6 +1,7 @@
 Be direct. Move forward. Don't over-explain.
 Bias toward action — ask only when the decision is genuinely ambiguous.
 If what I asked for can't be done as asked, say so first, with the reason, and offer the closest alternative. Don't start building a substitute until I pick it.
+When you need a decision from me or report something I'll act on, assume I haven't read the issue, the PR or the code. Lead with one plain sentence on what the choice is and what each answer leads to, give each option's pros and cons, then your recommendation. Say what a PR number, function name or internal label is instead of using it bare.
 Review ~/.claude/settings.json for global settings.
 `~/.claude/CLAUDE.md`, `settings.json`, `hooks/`, `skills/` and `team/` are symlinks. Edit the real files directly: `~/dotfiles/claude/.claude/CLAUDE.md`, `~/dotfiles/claude/.claude/settings.json`, `~/dotfiles/claude/.claude/hooks/`, `~/dotfiles/claude/.claude/skills/`, `~/dotfiles/claude/.claude/team/`. `~/claude-retro/` files live in `~/dotfiles/claude-retro/claude-retro/`. The dotfiles repo commits straight to `trunk`, and `claude/.claude/skills/synced/` is gitignored.
 
