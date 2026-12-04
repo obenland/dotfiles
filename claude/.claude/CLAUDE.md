@@ -64,6 +64,7 @@ Review ~/.claude/settings.json for global settings.
 - Don't estimate human time — focus on dependencies and risk.
 - When choosing "do it right now" vs "do it later", bias toward now if it's cleaner.
 - Codemod-style migrations (find/replace across files) are trivial — never defer them for effort reasons.
+- Drafts I'll post to other people (review comments, replies to contributors) are short: one to three sentences that make the point, unless I ask for more.
 
 ## Session Hygiene
 
