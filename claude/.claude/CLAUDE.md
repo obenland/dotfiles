@@ -12,13 +12,20 @@ Review ~/.claude/settings.json for global settings.
 ## Git Commits
 
 - NEVER use `--no-verify` when committing. Always fix linting/hook issues first.
+- Commits stay signed: never pass `--no-gpg-sign`. Through the GitHub API, create commits only with GraphQL `createCommitOnBranch`, which GitHub signs.
+- Commit messages explain the why in plain words, without function or variable names.
+- Update a PR branch by rebasing onto the default branch, never by merging the default branch into it.
+- Force-push only as `git push --force-with-lease --force-if-includes`, never bare `--force`, and never to a default or `build` branch.
 
 ## Pull Requests
 
 - After opening or substantially updating a PR, spawn a background subagent that runs `/code-review medium <PR#>` read-only and reports its verified findings. Don't wait to be asked.
 - PRs with visual changes (CSS, markup, icons, layout) get before/after screenshots in the description.
 - Fixes for review feedback on a PR go on that PR's branch, even if it's already approved. Open a separate PR only when asked.
-- Don't hold a ready fix behind a running local test step when the PR's CI runs the same tests; push and let CI report.
+- Don't hold a ready fix behind a running local test step when the PR's CI runs the same tests; push and let CI report. Run a full-branch linter at most once, fix everything in one pass, and let CI verify.
+- PR titles name the problem solved or the capability gained, not the mechanism, and never as "Stop doing X".
+- Comments posted for me are one or two plain sentences, without AI-sounding phrasing. Link Trac references as markdown (`[Meta Trac #1234](…)`), since a bare `#1234` links to GitHub.
+- Merge with `gh pr merge --squash` unless I name another method. Don't infer the method from the repo's history.
 
 ## Testing
 
@@ -30,10 +37,18 @@ Review ~/.claude/settings.json for global settings.
 - Before giving steps in a UI (wp-admin, the Site Editor, a web app), check them in the browser; if you can't, say they're unverified.
 - When triaging or proposing a fix, mark each conclusion as **verified** (reproduced, or checked against current code or the live site) or **inferred**. Never recommend closing an issue on inference alone; check it first or list it as "needs check".
 - If the next step of an investigation is read-only (testing a claim locally, diffing against trunk, opening a page in Chrome after a bot challenge, reading a sibling repo), do it before answering instead of listing it as untested or offering to check. Describe code by what it does and whether it's still needed, not by file names and line counts.
+- When debugging, try the most likely fix and test it. After two failed attempts, ask instead of digging through source.
+- For a bug with several viable fixes, lay out the options before editing. Obvious fixes go straight ahead.
 
 ## Standards
 
 - WordPress coding standards. Follow each project's `.editorconfig`.
+- Always use American English.
+- PHPCS wins over a file's existing style. Fix the code instead of adding ruleset exclusions or properties.
+- Don't add fallbacks or guards for states that can't happen, even when a review agent recommends them. Needing a coverage exemption is the tell.
+- Keep short arrays inline at each call site instead of hoisting them into a shared variable.
+- New shell scripts start with a header comment saying what they do.
+- When a project declares a minimum PHP version, set `config.platform.php` in `composer.json` to it before generating `composer.lock`.
 - Prose and user-facing string content use typographic quotes and apostrophes (’ “ ”), never straight ones: UI text, emails, readmes, docs and handbook prose. Keep source-code delimiters, code comments, docblocks, inline/fenced code and literal command or configuration examples straight.
 - New PHP files (including tests) must pass `phpcs` against the repo's phpcs config (phpcs.xml.dist or similar; the WordPress standard only as fallback) with zero errors *and* zero warnings, and must declare `declare( strict_types = 1 );` after the file docblock. Give everything they define explicit parameter and return types. Don't retrofit either onto pre-existing files.
 - Comment style (PHP, JS, SCSS/CSS, including tests). Prefer a single-line comment; only go multi-line if one line truly can't carry it:
