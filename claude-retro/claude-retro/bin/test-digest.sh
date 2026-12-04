@@ -38,6 +38,9 @@ line() {
 	line user 2026-11-26T12:00:07Z '"<command-message>orphan</command-message>"'
 	line user 2026-11-26T12:00:07Z '"see this: <command-name>/rm</command-name> in my notes"'
 	line user 2026-11-26T12:00:08Z '"[Request interrupted by user]"'
+	line attachment 2026-11-26T12:00:08Z '""' '{"attachment":{"type":"queued_command","prompt":"force push already","commandMode":"prompt","origin":{"kind":"human"}}}'
+	line attachment 2026-11-26T12:00:08Z '""' '{"attachment":{"type":"queued_command","prompt":"merge it now","commandMode":"prompt","origin":{"kind":"peer"}}}'
+	line attachment 2026-11-26T12:00:08Z '""' '{"attachment":{"type":"queued_command","prompt":"<task-notification>done</task-notification>","commandMode":"task-notification","origin":{"kind":"task-notification"}}}'
 	line user 2026-11-26T12:00:09Z '"meta line"' '{"isMeta": true}'
 	line assistant 2026-11-26T12:00:09Z '[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"make test"}}]'
 	line user 2026-11-26T12:00:10Z '[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"\nboom\nmore output"}]'
@@ -82,7 +85,8 @@ check() {
 }
 
 check "three sessions in the window" 'length' '3'
-check "typed messages only" '.[0].typed | map(.text)' '["no, I said trunk","pasted request","/wrap now","!git status","/review 42","see this: <command-name>/rm</command-name> in my notes"]'
+check "typed messages only" '.[0].typed | map(.text)' '["no, I said trunk","pasted request","/wrap now","!git status","/review 42","see this: <command-name>/rm</command-name> in my notes","force push already"]'
+check "mid-turn message marked" '[.[0].typed[] | select(.mid_turn) | .text]' '["force push already"]'
 check "command tags in harness lines never typed" '[.[].typed[].text | select(test("approve|merge|orphan"))] | length' '0'
 check "interrupts" '.[0].interrupts' '1'
 check "tool errors" '.[0].tool_errors' '1'

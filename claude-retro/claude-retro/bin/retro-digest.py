@@ -8,8 +8,9 @@ The model reads this instead of raw transcripts, and opens a transcript only for
 
 Per session:
   transcript, cwd, subagent, first, last     where and when (first/last event in the window)
-  typed: [{when, text}]                       the user's typed messages, slash commands and ! commands;
-                                              never tool output, harness notices, subagent or script prompts
+  typed: [{when, text, mid_turn?}]            the user's typed messages, slash commands and ! commands, with
+                                              mid_turn set on those sent while Claude was working; never tool
+                                              output, harness notices, peer sessions, subagent or script prompts
   script_prompts: [{when, text}]              prompts from a headless run (`claude -p`, a pipeline or batch
                                               job): not the user talking, but they say what the job was
   interrupts                                  requests the user interrupted
@@ -94,6 +95,28 @@ def typed_text(content):
 	return clip(content)
 
 
+def mid_turn_text(attachment):
+	"""Returns what the user typed while Claude was working, or None for other attachments and senders."""
+	if not isinstance(attachment, dict) or attachment.get('type') != 'queued_command':
+		return None
+	# Peer sessions and task notifications are queued the same way; only a human sender counts.
+	if attachment.get('commandMode') != 'prompt' or (attachment.get('origin') or {}).get('kind') != 'human':
+		return None
+	return typed_text(attachment.get('prompt'))
+
+
+def add_typed(rec, e, entry):
+	"""Files a user line under typed, or under script_prompts when a headless run wrote it."""
+	# A headless run (`claude -p`, the Agent SDK) records its prompt as a user line; nobody typed it.
+	if str(e.get('entrypoint', '')).startswith('sdk'):
+		if len(rec['script_prompts']) < MAX_SCRIPT_PROMPTS:
+			rec['script_prompts'].append(entry)
+	elif len(rec['typed']) < MAX_TYPED:
+		rec['typed'].append(entry)
+	else:
+		rec['typed_omitted'] += 1
+
+
 def result_texts(content):
 	"""Yields (is_error, text) for each tool result in a user message's content."""
 	if not isinstance(content, list):
@@ -142,6 +165,12 @@ def digest(path, since):
 					n, _ = seen.get(key, (0, gist))
 					seen[key] = (n + 1, gist)
 				continue
+			if e.get('type') == 'attachment':
+				# Messages sent mid-turn are recorded only as queued-command attachments, never as user lines.
+				text = mid_turn_text(e.get('attachment'))
+				if text and not (rec['subagent'] or e.get('isMeta') or e.get('isSidechain')):
+					add_typed(rec, e, {'when': when, 'text': text, 'mid_turn': True})
+				continue
 			if e.get('type') != 'user':
 				continue
 			texts = [content] if isinstance(content, str) else [c.get('text', '') for c in content or [] if isinstance(c, dict) and c.get('type') == 'text']
@@ -163,16 +192,8 @@ def digest(path, since):
 			if rec['subagent'] or e.get('isMeta') or e.get('isSidechain'):
 				continue
 			text = typed_text(content)
-			if not text:
-				continue
-			# A headless run (`claude -p`, the Agent SDK) records its prompt as a user line; nobody typed it.
-			if str(e.get('entrypoint', '')).startswith('sdk'):
-				if len(rec['script_prompts']) < MAX_SCRIPT_PROMPTS:
-					rec['script_prompts'].append({'when': when, 'text': text})
-			elif len(rec['typed']) < MAX_TYPED:
-				rec['typed'].append({'when': when, 'text': text})
-			else:
-				rec['typed_omitted'] += 1
+			if text:
+				add_typed(rec, e, {'when': when, 'text': text})
 	rec['repeated_calls'] = [{'tool': name, 'input': gist, 'count': n}
 		for (name, _), (n, gist) in sorted(seen.items(), key=lambda kv: -kv[1][0]) if n >= REPEAT_MIN][:MAX_REPEATS]
 	return rec if rec['first'] else None
