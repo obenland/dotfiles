@@ -26,6 +26,7 @@ Review ~/.claude/settings.json for global settings.
 - PR titles name the problem solved or the capability gained, not the mechanism, and never as "Stop doing X".
 - Comments posted for me are one or two plain sentences, without AI-sounding phrasing. Link Trac references as markdown (`[Meta Trac #1234](…)`), since a bare `#1234` links to GitHub.
 - Merge with `gh pr merge --squash` unless I name another method. Don't infer the method from the repo's history.
+- While a PR I opened is still open, run `/resolve-pr-reviews` on it each time a new Copilot or CodeRabbit review or comment arrives (they review late, and again after every push), not just once. A subagent that owns a PR does the same.
 
 ## Testing
 
