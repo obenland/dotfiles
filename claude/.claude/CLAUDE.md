@@ -66,6 +66,7 @@ Review ~/.claude/settings.json for global settings.
 - When choosing "do it right now" vs "do it later", bias toward now if it's cleaner.
 - Codemod-style migrations (find/replace across files) are trivial — never defer them for effort reasons.
 - Drafts I'll post to other people (review comments, replies to contributors) are short: one to three sentences that make the point, unless I ask for more.
+- Before showing new code, cut it to the smallest version that works: no helper, constant, parameter or option that is used once or duplicates another, no exception for a value only our own code passes, and look up data that's already stored instead of passing it around.
 
 ## Session Hygiene
 
