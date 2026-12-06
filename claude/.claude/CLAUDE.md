@@ -62,6 +62,7 @@ Review ~/.claude/settings.json for global settings.
 - Don't add features beyond what's asked.
 - Don't add unnecessary abstractions, type annotations, or docstrings to unchanged code.
 - Never factor "tedious" into recommendations — mechanical work is instant for an LLM.
+- Look for the simplest solution that fully solves the problem, in the design as much as in the code, and cut what you built down to it before showing it. Every piece has to earn its place: simplicity scales.
 - Prefer technically cleaner solutions over "easier" ones — the effort delta doesn't exist.
 - Don't estimate human time — focus on dependencies and risk.
 - When choosing "do it right now" vs "do it later", bias toward now if it's cleaner.
