@@ -27,6 +27,7 @@ Review ~/.claude/settings.json for global settings.
 - Comments posted for me are one or two plain sentences, without AI-sounding phrasing. Link Trac references as markdown (`[Meta Trac #1234](…)`), since a bare `#1234` links to GitHub.
 - Merge with `gh pr merge --squash` unless I name another method. Don't infer the method from the repo's history.
 - While a PR I opened is still open, run `/resolve-pr-reviews` on it each time a new Copilot or CodeRabbit review or comment arrives (they review late, and again after every push), not just once. A subagent that owns a PR does the same.
+- Before calling a visual change done, check it at full size in every state a user can reach (hover, open and collapsed, transitions, each color mode) against how it looked before, and name any screen or state you didn't check.
 
 ## Testing
 
