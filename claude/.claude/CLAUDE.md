@@ -41,6 +41,7 @@ Review ~/.claude/settings.json for global settings.
 - If the next step of an investigation is read-only (testing a claim locally, diffing against trunk, opening a page in Chrome after a bot challenge, reading a sibling repo), do it before answering instead of listing it as untested or offering to check. Describe code by what it does and whether it's still needed, not by file names and line counts.
 - When debugging, try the most likely fix and test it. After two failed attempts, ask instead of digging through source.
 - For a bug with several viable fixes, lay out the options before editing. Obvious fixes go straight ahead.
+- Check a review agent's findings yourself (locally, or in the browser for visual ones) before passing them on, instead of reporting them as unchecked or offering to check.
 
 ## Standards
 
