@@ -28,6 +28,7 @@ Review ~/.claude/settings.json for global settings.
 - Merge with `gh pr merge --squash` unless I name another method. Don't infer the method from the repo's history.
 - While a PR I opened is still open, run `/resolve-pr-reviews` on it each time a new Copilot or CodeRabbit review or comment arrives (they review late, and again after every push), not just once. A subagent that owns a PR does the same.
 - Before calling a visual change done, check it at full size in every state a user can reach (hover, open and collapsed, transitions, each color mode) against how it looked before, and name any screen or state you didn't check.
+- When the session isn't inside the PR's repo (say it started in a folder that holds several repos), give the `/code-review` subagent the path of the PR's checkout or worktree to work in; from a folder that isn't a git repo it can't get the diff and stops without reviewing.
 
 ## Testing
 
