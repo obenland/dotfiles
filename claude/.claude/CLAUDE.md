@@ -33,6 +33,7 @@ Review ~/.claude/settings.json for global settings.
 
 - NEVER use `remove_all_filters()` or `remove_all_actions()` in tests — it may inadvertently remove production callbacks. Always save closures to a variable and add/remove that specific callback.
 - For remote or CI runs, report results only once the run reaches a final status. Point test runs at the default branch, not at a PR branch that might be merged or deleted mid-run.
+- Check a fix to UI behavior in the browser before reporting it, however small, even if the local environment has to be started again first; leave something unchecked only when you can't reach it.
 
 ## Triage
 
