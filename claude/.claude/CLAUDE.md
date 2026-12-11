@@ -84,6 +84,7 @@ Review ~/.claude/settings.json for global settings.
 ## Editing
 
 - Open a file with the Read tool, not `cat`/`sed`/`head`, when you may edit it; Edit rejects files that weren't read with Read. In a new worktree, read the worktree's copy, not the main checkout's. Read it again after anything else (a script, a linter, a rebase) may have changed it.
+- Run an experiment that rewrites files in a repo only to measure or test it (an autofixer, formatter or codemod) in a throwaway worktree or scratch copy, never the main checkout, and remove that copy yourself once you've reported the result.
 
 ## Shell
 
