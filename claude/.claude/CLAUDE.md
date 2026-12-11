@@ -74,6 +74,7 @@ Review ~/.claude/settings.json for global settings.
 - Codemod-style migrations (find/replace across files) are trivial — never defer them for effort reasons.
 - Drafts I'll post to other people (review comments, replies to contributors) are short: one to three sentences that make the point, unless I ask for more.
 - Weigh risks and review findings by what they would realistically do in production, and say for each finding I'll act on whether it's a must-fix or an edge case.
+- Size checks and benchmarks to the question: run a tool the way the project itself runs it (its own config and exclusions, never vendor or node_modules), stop once the evidence settles the decision, and if a run takes far longer than it should, fix the setup instead of waiting on it.
 
 ## Session Hygiene
 
