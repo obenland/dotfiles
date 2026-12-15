@@ -46,6 +46,7 @@ Review ~/.claude/settings.json for global settings.
 - For a bug with several viable fixes, lay out the options before editing. Obvious fixes go straight ahead.
 - Check a review agent's findings yourself (locally, or in the browser for visual ones) before passing them on, instead of reporting them as unchecked or offering to check.
 - For code that isn't public, read it through context-a8c's OpenGrok and GitHub providers before calling it unreachable or a conclusion about it inferred; load the provider first to get its tool names and argument shape.
+- In a draft written for someone else, state only what's decided or verified. When a claim depends on a choice I haven't made yet (which module, provider or setup), name the open choice instead of writing as if one option were picked.
 
 ## Standards
 
