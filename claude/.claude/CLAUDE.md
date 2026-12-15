@@ -67,6 +67,7 @@ Review ~/.claude/settings.json for global settings.
 - Don't refactor code you weren't asked to touch.
 - Don't add features beyond what's asked.
 - Don't add unnecessary abstractions, type annotations, or docstrings to unchanged code.
+- Never wrap a single function call in a new helper; call it directly at each site, even when it repeats.
 - Never factor "tedious" into recommendations — mechanical work is instant for an LLM.
 - Look for the simplest solution that fully solves the problem, in the design as much as in the code, and cut what you built down to it before showing it. Every piece has to earn its place: simplicity scales.
 - Prefer technically cleaner solutions over "easier" ones — the effort delta doesn't exist.
