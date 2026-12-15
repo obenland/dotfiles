@@ -62,7 +62,7 @@ Review ~/.claude/settings.json for global settings.
 - In namespaced PHP, never import global classes (`use WP_Error;`); write them fully qualified with a leading backslash (`\WP_Error`), docblocks included. When moving code into a new file, convert its imports instead of copying them.
 - Comment style (PHP, JS, SCSS/CSS, including tests). Prefer a single-line comment; only go multi-line if one line truly can't carry it:
   - Inline/in-body comments only when the code can't speak for itself — a constraint, a non-obvious "why", or a gotcha worth flagging. Never to restate what the code does. When one is warranted, distill it to its essence — one line wherever possible. (Docblocks below stay required regardless.)
-  - `/** */` docblocks on every function, method, class, property, constant, and file header — with aligned `@param`/`@return`/`@since`/`@access` tags as appropriate.
+  - `/** */` docblocks on every function, method, class, property, constant, and file header — with aligned `@param`/`@return`/`@since`/`@access` tags as appropriate. Omit a bare `@return void`; it's not a finding when missing.
   - `/* */` (single asterisk, ` * ` continuations) for multi-line comments inside a function body.
   - `//` only for single-line comments. Never stack two or more `//` lines — if you need more than one line, use `/* */`.
 - Don't refactor code you weren't asked to touch.
