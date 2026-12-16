@@ -150,6 +150,8 @@ Push the commit to the PR branch:
 git push
 ```
 
+Push as soon as the commit is made. Don't run the project's test suite or a full-branch lint first when the PR's CI runs them; CI reports the result.
+
 ## Step 5: Reply to each comment
 
 Inline review-thread comments use the review comment reply endpoint. **The reply path must include the pull number** (`pulls/{pull_number}/comments/{comment_id}/replies`); the shorter `pulls/comments/{comment_id}/replies` form returns `404 Not Found`. Top-level PR comments and review bodies can't be threaded or resolved: answer them with one PR comment (`gh pr comment {number} --body ...`) that links each one it addresses.
