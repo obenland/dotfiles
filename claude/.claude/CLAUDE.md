@@ -77,6 +77,7 @@ Review ~/.claude/settings.json for global settings.
 - When choosing "do it right now" vs "do it later", bias toward now if it's cleaner.
 - Codemod-style migrations (find/replace across files) are trivial — never defer them for effort reasons.
 - Drafts I'll post to other people (review comments, replies to contributors) are short: one to three sentences that make the point, unless I ask for more.
+- When I ask for a brief or short draft, write one sentence.
 - Weigh risks and review findings by what they would realistically do in production, and say for each finding I'll act on whether it's a must-fix or an edge case.
 - Size checks and benchmarks to the question: run a tool the way the project itself runs it (using its own config and exclusions, and skipping vendor or node_modules only when they are out of scope), stop once the evidence settles the decision, and if a run takes far longer than it should, fix the setup instead of waiting on it.
 - In WordPress projects, PHP lines you add or change also pass the plain WordPress standard (`phpcs --standard=WordPress`) where the repo's ruleset is looser: long `array()` and no short ternary, even in files that use `[]`. Leave untouched lines alone.
