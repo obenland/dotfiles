@@ -95,3 +95,4 @@ Review ~/.claude/settings.json for global settings.
 
 - Always use absolute paths in shell commands. Never prefix a command with `cd <dir> &&` or `cd <dir>;` (with or without `2>/dev/null`) — especially not before `grep -r`, `find`, or any write. This applies to subagents, forks and headless pipeline runs too. A cd-prefixed command trips the permission hooks and requires manual approval.
 - The session already starts in the repo or worktree it's about, so run commands there as-is. For another directory use `git -C`, `npm --prefix`, or absolute paths inside the command.
+- When I ask for a command to run myself, give one line I can paste as-is, with the real values filled in (the revision number, not a keyword), only flags you've checked are valid, and no extra steps I didn't ask for.
