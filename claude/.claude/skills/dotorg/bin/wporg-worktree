@@ -228,10 +228,23 @@ pr_info() {
 		--jq '.[0] | select(.) | "\(.state|ascii_downcase) \(.number) \(.headRefOid)"' 2>/dev/null || true
 }
 
+# unlanded_commits <path> <pr head> — the worktree's commits whose change is in neither the PR head nor the default branch.
+# Matched by patch, not ancestry, so a rebased branch and a change committed through SVN both count as landed.
+unlanded_commits() {
+	local path=$1 head=$2 commit index
+	index=$(mktemp)
+	GIT_INDEX_FILE=$index git -C "$path" read-tree "origin/$WPORG_BRANCH"
+	while read -r commit; do
+		git -C "$path" diff "$commit^" "$commit" | GIT_INDEX_FILE=$index git -C "$path" apply --cached --check -R 2>/dev/null || echo "$commit"
+	done < <(git -C "$path" cherry "$head" HEAD | sed -n 's/^+ //p')
+	rm -f "$index"
+}
+
 # Remove every worktree whose PR is merged or closed, as long as nothing local would be lost.
 cmd_prune() {
 	local dry=${1:-} mounts path branch state number head local_head removed=0 kept=0
 	[[ -z $dry || $dry == --dry-run ]] || usage 1
+	git_retry -C "$WPORG_REPO" fetch -q origin "$WPORG_BRANCH"
 	mounts=$(docker ps -q 2>/dev/null | xargs docker inspect --format '{{range .Mounts}}{{.Source}}{{"\n"}}{{end}}' 2>/dev/null || true)
 	while IFS=$'\t' read -r path branch; do
 		[[ $path == "$WPORG_REPO" ]] && continue
@@ -243,12 +256,12 @@ cmd_prune() {
 		fi
 		# The PR head stays on GitHub as refs/pull/<N>/head, so only commits beyond it would be lost.
 		local_head=$(git -C "$path" rev-parse HEAD)
-		# A worktree behind the PR has never fetched its head; fetch it before testing ancestry.
+		# A worktree behind the PR has never fetched its head; fetch it before comparing.
 		if [[ $local_head != "$head" ]] && ! git -C "$path" cat-file -e "$head^{commit}" 2>/dev/null; then
 			git -C "$path" fetch -q origin "refs/pull/$number/head" 2>/dev/null || true
 		fi
-		if [[ $local_head != "$head" ]] && ! { git -C "$path" cat-file -e "$head^{commit}" 2>/dev/null && git -C "$path" merge-base --is-ancestor "$local_head" "$head"; }; then
-			warn "Kept $path: local commits not in #$number."; kept=$((kept + 1)); continue
+		if [[ $local_head != "$head" ]] && { ! git -C "$path" cat-file -e "$head^{commit}" 2>/dev/null || [[ -n $(unlanded_commits "$path" "$head") ]]; }; then
+			warn "Kept $path: local commits not in #$number or $WPORG_BRANCH."; kept=$((kept + 1)); continue
 		fi
 		if grep -qE "^($path|$path-merge)(/|$)" <<< "$mounts"; then
 			warn "Kept $path: a running container mounts it."; kept=$((kept + 1)); continue
