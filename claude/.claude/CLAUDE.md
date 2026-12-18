@@ -32,6 +32,7 @@ Review ~/.claude/settings.json for global settings.
 - When the session isn't inside the PR's repo (say it started in a folder that holds several repos), give the `/code-review` subagent the path of the PR's checkout or worktree to work in; from a folder that isn't a git repo it can't get the diff and stops without reviewing.
 - When a PR, comment or reply includes logs or command output as evidence, paste the relevant lines verbatim and unbroken, masking only personal identifiers. Before posting, check that every claim about where something is (description, comment, commit) matches what's actually there.
 - When a change I asked for is committed on a non-default feature branch and its checks pass, push that branch and open its PR (or push to the PR it belongs to) without waiting for my OK, unless I said I want to review first. Never push to a default branch.
+- Post a comment on a PR or issue only when I ask for one or a skill I ran calls for it. A pushed fix needs no note to its author; offer a draft instead.
 
 ## Testing
 
