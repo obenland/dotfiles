@@ -6,11 +6,12 @@
 #           its default branch, rebase it (wporg-rebase), verify the result with the
 #           merged tests, and push it with a lease (your own PRs only). Then review the
 #           head in rounds (wporg-review), triage into one fix commit, run the local
-#           checks on the result, and record a verdict. On your own PR, fix commits that
-#           pass the checks are pushed (never forced); on someone else's they are left to you.
+#           checks on the result, and record a verdict. On your own PR, fix commits are
+#           pushed (never forced) even when the local checks fail, for CI to check; on
+#           someone else's they are left to you.
 # shepherd: on your own PR, triage the review comments and failing checks that arrived
-#           since the last pass into one fix commit, test it, and push it when the checks
-#           pass. Never replies.
+#           since the last pass into one fix commit, test it, and push it, for CI to check
+#           when the local checks fail. Never replies.
 # sweep:    run every open PR of yours, in every profiled repo with a checkout, whose head
 #           has changed since it was last seen, and retry failed runs. Then remove the worktrees
 #           (and their wp-env instances) whose PR is merged or closed; see wporg-worktree prune.
@@ -48,8 +49,8 @@ when the failure was a session or API error; other failures wait for a new push.
 with its default branch is rebased, tested, and pushed with a lease first. Round 1 reviews the PR at --effort (default high);
 each later round resumes the same sessions at medium effort and reviews only the fix commit, until a
 round changes nothing or --rounds (default 3) is reached. --min-rounds forces at least that many
-rounds, for exercising the loop. A fix commit that passes the checks is pushed on your own PR; otherwise it
-stays in the worktree until you push it.
+rounds, for exercising the loop. On your own PR a fix commit is pushed even when the local checks fail, so CI
+judges it; on someone else's it stays in the worktree until you push it.
 USAGE
 	exit "${1:-0}"
 }
@@ -260,7 +261,7 @@ cmd_run() {
 	fi
 
 	# ── Test the worktree as it stands, fix commit included ───────────────────
-	local wt_head tested
+	local wt_head tested checks_failed=""
 	wt_head=$(git -C "$path" rev-parse HEAD)
 	tested=$(state_get "$key" tested_head)
 	if [[ $tested == "$wt_head" && -z $force ]]; then
@@ -268,23 +269,28 @@ cmd_run() {
 	elif test_worktree "$pr"; then
 		[[ -n $gated ]] || state_set "$key" '.tested_head = $h' --arg h "$wt_head"
 	else
-		rc=1
+		rc=1; checks_failed=1
 	fi
 
 	local verdict unpushed
 	unpushed=$(git -C "$path" log --oneline "$head..HEAD" 2>/dev/null | wc -l | tr -d ' ')
-	if [[ $rc != 0 && $unpushed -gt 0 ]]; then
+	# CI runs the same checks on your own PR, so a fix that fails them here is pushed too: held back, it was lost at merge.
+	if [[ $unpushed -gt 0 && $trust == own && ( $rc == 0 || ( -n $checks_failed && $transient == false ) ) ]]; then
+		if ! push_fixes "$pr"; then
+			rc=1; verdict="push refused: the PR branch moved; $unpushed fix commit(s) left in $path"
+		elif [[ -n $checks_failed ]]; then
+			# The pushed head failed here; a rerun must not skip its checks.
+			state_set "$key" '.tested_head = null'
+			verdict="failed: checks failed locally; pushed $unpushed fix commit(s) for CI to check"; unpushed=0
+		else
+			verdict="ready: pushed $unpushed fix commit(s)"; unpushed=0
+		fi
+	elif [[ $rc != 0 && $unpushed -gt 0 ]]; then
 		verdict="failed, with $unpushed unpushed fix commit(s); once the checks pass: $(push_cmd)"
 	elif [[ $rc != 0 ]]; then
 		verdict="failed"
 	elif [[ -n $gated ]]; then
 		verdict="reviewed, $gated"
-	elif [[ $unpushed -gt 0 && $trust == own ]]; then
-		if push_fixes "$pr"; then
-			verdict="ready: pushed $unpushed fix commit(s)"; unpushed=0
-		else
-			rc=1; verdict="push refused: the PR branch moved; $unpushed fix commit(s) left in $path"
-		fi
 	elif [[ $unpushed -gt 0 ]]; then
 		verdict="ready: $unpushed fix commit(s) to push with: $(push_cmd)"
 	else
@@ -378,13 +384,15 @@ cmd_shepherd() {
 	state_set "$key" '.shepherd_since = $u' --arg u "$until"
 	local unpushed
 	unpushed=$(git -C "$path" log --oneline "$head..HEAD" 2>/dev/null | wc -l | tr -d ' ')
-	if [[ $rc != 0 ]]; then
-		finish "$pr" 1 "shepherd: checks failed on the fix commit; $unpushed unpushed fix commit(s); once the checks pass: $(push_cmd)" "$unpushed"
-	elif [[ $unpushed -gt 0 ]]; then
-		if push_fixes "$pr"; then
-			finish "$pr" 0 "shepherd: pushed $unpushed fix commit(s); replies are yours to post"
-		else
+	# As in run, a fix that fails the local checks is pushed too, for CI to check.
+	if [[ $unpushed -gt 0 ]]; then
+		if ! push_fixes "$pr"; then
 			finish "$pr" 1 "shepherd: push refused: the PR branch moved; $unpushed fix commit(s) left in $path" "$unpushed"
+		elif [[ $rc != 0 ]]; then
+			state_set "$key" '.tested_head = null'
+			finish "$pr" 1 "shepherd: checks failed locally; pushed $unpushed fix commit(s) for CI to check; replies are yours to post"
+		else
+			finish "$pr" 0 "shepherd: pushed $unpushed fix commit(s); replies are yours to post"
 		fi
 	else
 		finish "$pr" 0 "shepherd: nothing to change; see the Shepherd section for replies"
