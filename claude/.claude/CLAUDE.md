@@ -16,6 +16,7 @@ Review ~/.claude/settings.json for global settings.
 - Commit messages explain the why in plain words, without function or variable names.
 - Update a PR branch by rebasing onto the default branch, never by merging the default branch into it.
 - Force-push only as `git push --force-with-lease --force-if-includes`, never bare `--force`, and never to a default or `build` branch.
+- In public repos, refer to internal resources (secret-store entries, internal dashboards and tools) by their ID, never by URL, in code, docs, commits and PR text.
 
 ## Pull Requests
 
