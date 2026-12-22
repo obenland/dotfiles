@@ -10,6 +10,8 @@ brew install stow
 
 # Clone this repo
 git clone git@github.com:obenland/dotfiles.git ~/dotfiles
+# The dotorg skill links into this one
+git clone git@github.com:obenland/wporg-bug-pipeline.git ~/Documents/code/wporg-bug-pipeline
 
 # Install all packages
 cd ~/dotfiles
@@ -31,6 +33,10 @@ stow git zsh
 | `zsh` | `.zshenv`, `.zprofile`, `.zshrc` | Shell environment, login setup, interactive config |
 | `vim` | `.vimrc` | Vim editor settings |
 | `claude-retro` | `claude-retro/` | Nightly headless review of the day's Claude Code sessions |
+
+### claude
+
+The `dotorg` skill is a link to `local/` in a checkout of [obenland/wporg-bug-pipeline](https://github.com/obenland/wporg-bug-pipeline) at `~/Documents/code/wporg-bug-pipeline`, where its scripts live next to the repo profiles and review policy they read. The link follows whatever branch that checkout is on, so keep it on `trunk` and change the skill in a separate worktree, through a PR there.
 
 ### claude-retro
 

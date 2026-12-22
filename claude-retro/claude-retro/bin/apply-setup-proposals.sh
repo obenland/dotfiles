@@ -68,7 +68,7 @@ allowed_path() {
 	case "$1" in
 		/* | *..* | *" => "*) return 1 ;;
 		claude/.claude/CLAUDE.md | "$SETTINGS") return 0 ;;
-		claude/.claude/skills/synced/* | */.claude-plugin/*) return 1 ;;
+		claude/.claude/skills/synced/* | claude/.claude/skills/dotorg/* | */.claude-plugin/*) return 1 ;;
 		claude/.claude/skills/?*/?*.md) return 0 ;;
 	esac
 	return 1
