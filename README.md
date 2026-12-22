@@ -32,6 +32,10 @@ stow git zsh
 | `vim` | `.vimrc` | Vim editor settings |
 | `claude-retro` | `claude-retro/` | Nightly headless review of the day's Claude Code sessions |
 
+### claude
+
+The `dotorg` skill is a link to `local/` in a checkout of [obenland/wporg-bug-pipeline](https://github.com/obenland/wporg-bug-pipeline) at `~/Documents/code/wporg-bug-pipeline`, where its scripts live next to the repo profiles and review policy they read. On a new machine, clone that repo there; change the skill and its scripts through a PR there.
+
 ### claude-retro
 
 Stowing installs the code and config into `~/claude-retro/`. `install.sh` schedules it: a LaunchAgent (macOS) or a crontab entry (Linux). Run it once on a new machine; after that the `post-merge` hook re-runs it on every pull, so schedule changes propagate.
