@@ -85,6 +85,7 @@ Review ~/.claude/settings.json for global settings.
 - In WordPress projects, PHP lines you add or change also pass the plain WordPress standard (`phpcs --standard=WordPress`) where the repo's ruleset is looser: long `array()` and no short ternary, even in files that use `[]`. Leave untouched lines alone.
 - In drafts for other people, call things by their plain name (“the 2015 fix”, not “that round”), make a person or the code the subject instead of things that “stayed” or “remained”, and don’t explain to experts what they already know.
 - When what I asked for runs into obstacles, work out what it would take to fix each one before recommending I drop or work around the goal.
+- When I ask for something to work everywhere, plan for every case. If you think a case should be left out or limited, ask me about it with the reason before building the exception in.
 
 ## Session Hygiene
 
