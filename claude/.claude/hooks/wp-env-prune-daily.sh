@@ -3,10 +3,10 @@
 # SessionStart hook: prune stale wp-env instances at most once a day, in the background.
 #
 # wp-env leaves an instance per worktree and environment in ~/.wp-env; without
-# this they reached 130 GB. See ~/.claude/skills/dotorg/bin/wp-env-prune.
+# this they reached 130 GB. See ~/.claude/skills/wporg-pipeline/bin/wp-env-prune.
 #
 stamp="$HOME/.cache/wp-env-prune.stamp"
-prune="$HOME/.claude/skills/dotorg/bin/wp-env-prune"
+prune="$HOME/.claude/skills/wporg-pipeline/bin/wp-env-prune"
 
 [[ -x $prune ]] || exit 0
 if [[ -f $stamp ]] && (( $(date +%s) - $(stat -f %m "$stamp") < 86400 )); then

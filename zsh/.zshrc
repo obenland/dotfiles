@@ -35,8 +35,8 @@ case ":$PATH:" in
 esac
 # pnpm end
 
-# dotorg pipeline (~/.claude/skills/dotorg)
-export PATH="$HOME/.claude/skills/dotorg/bin:$PATH"
+# wporg-pipeline (~/.claude/skills/wporg-pipeline)
+export PATH="$HOME/.claude/skills/wporg-pipeline/bin:$PATH"
 # Open a wordpress.org PR and start its review-and-test loop right away; the loop logs to ~/.cache/wporg-pipeline/run-<PR>.log.
 function wporg-pr() {
 	local url pr

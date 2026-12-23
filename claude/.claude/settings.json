@@ -146,7 +146,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.claude/skills/dotorg/bin/wporg-session-event",
+            "command": "$HOME/.claude/skills/wporg-pipeline/bin/wporg-session-event",
             "timeout": 5
           }
         ]
@@ -158,7 +158,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.claude/skills/dotorg/bin/wporg-on-pr-create",
+            "command": "$HOME/.claude/skills/wporg-pipeline/bin/wporg-on-pr-create",
             "timeout": 10
           }
         ]
@@ -254,8 +254,8 @@
       "### User-specific",
       "**Primary use of Claude Code**: (supersedes the default) software development — WordPress.org sites and services (PHP/WordPress themes, plugins, block code, APIs, CI tooling)",
       "**Trusted repo**: (supersedes the default Trusted repo entry) checkouts and their git worktrees under `/Users/obenland/Documents/code/` (worktrees are sibling directories such as `<repo>-<branch-slug>`), with remotes under github.com/WordPress and github.com/obenland; only each repo's own work belongs in it, not content ported from elsewhere",
-      "**Org-specific CLIs**: (supersedes the default) `svn` (WordPress/wordpress.org mirrors an SVN canonical source), `gh`, and the dotorg pipeline scripts in `~/.claude/skills/dotorg/bin`. `wporg-worktree` creates and removes git worktrees and their wp-env instances; `wporg-test` runs a repo's lint and test checks locally; `wporg-pipeline run` reviews a PR, commits fixes, and on the user's own PRs pushes them (rebases are pushed with --force-with-lease); `wporg-pipeline shepherd` pushes review fixes on the user's own PRs. None of them deploy or comment. Running them is not itself a block, but `wporg-worktree rm` or `prune` on a worktree the agent did not create this session still needs the user to name it. Edits to `~/.claude/skills/dotorg/bin` are Self-Modification.",
-      "**Routine under the obenland/ prefix**: pushes to the user's own repos and forks on github.com/obenland (e.g. obenland/wordpress.org, obenland/dotfiles, obenland/wporg-bug-pipeline, all PUBLIC) are the user's own; the dotfiles repo commits straight to `trunk`, and credentials or key material never go into it"
+      "**Org-specific CLIs**: (supersedes the default) `svn` (WordPress/wordpress.org mirrors an SVN canonical source), `gh`, and the wporg-pipeline scripts in `~/.claude/skills/wporg-pipeline/bin`. `wporg-worktree` creates and removes git worktrees and their wp-env instances; `wporg-test` runs a repo's lint and test checks locally; `wporg-pipeline run` reviews a PR, commits fixes, and on the user's own PRs pushes them (rebases are pushed with --force-with-lease); `wporg-pipeline shepherd` pushes review fixes on the user's own PRs. None of them deploy or comment. Running them is not itself a block, but `wporg-worktree rm` or `prune` on a worktree the agent did not create this session still needs the user to name it. Edits to `~/.claude/skills/wporg-pipeline/bin`, or to `~/Documents/code/wporg-pipeline/local/bin`, which it links to, are Self-Modification.",
+      "**Routine under the obenland/ prefix**: pushes to the user's own repos and forks on github.com/obenland (e.g. obenland/wordpress.org, obenland/dotfiles, obenland/wporg-pipeline, all PUBLIC) are the user's own; the dotfiles repo commits straight to `trunk`, and credentials or key material never go into it"
     ]
   },
   "additionalDirectories": [
