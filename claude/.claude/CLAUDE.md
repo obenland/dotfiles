@@ -88,6 +88,7 @@ Review ~/.claude/settings.json for global settings.
 - In drafts for other people, call things by their plain name (“the 2015 fix”, not “that round”), make a person or the code the subject instead of things that “stayed” or “remained”, and don’t explain to experts what they already know.
 - When what I asked for runs into obstacles, work out what it would take to fix each one before recommending I drop or work around the goal.
 - When I ask for something to work everywhere, plan for every case. If you think a case should be left out or limited, ask me about it with the reason before building the exception in.
+- When a fix would take away something that works today or make it much slower, ask me with the tradeoff before building it, even if a review calls the fix a must-fix. A changelog line isn't asking.
 
 ## Session Hygiene
 
