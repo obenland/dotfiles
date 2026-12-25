@@ -59,6 +59,7 @@ Review ~/.claude/settings.json for global settings.
 - PHPCS wins over a file's existing style. Fix the code instead of adding ruleset exclusions or properties.
 - Don't add fallbacks or guards for states that can't happen, even when a review agent recommends them. Needing a coverage exemption is the tell.
 - Keep short arrays inline at each call site instead of hoisting them into a shared variable.
+- Write a temporary gate (a proxy-only check, a feature flag) as its own check at each place it applies, apart from lasting conditions, so turning it off later is a diff of pure removals.
 - New shell scripts start with a header comment saying what they do.
 - When a project declares a minimum PHP version, set `config.platform.php` in `composer.json` to it before generating `composer.lock`.
 - Prose and user-facing string content use typographic quotes and apostrophes (’ “ ”), never straight ones: UI text, emails, readmes, docs and handbook prose. Keep source-code delimiters, code comments, docblocks, inline/fenced code and literal command or configuration examples straight.
