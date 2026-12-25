@@ -34,6 +34,7 @@ Review ~/.claude/settings.json for global settings.
 - When a PR, comment or reply includes logs or command output as evidence, paste the relevant lines verbatim and unbroken, masking only personal identifiers. Before posting, check that every claim about where something is (description, comment, commit) matches what's actually there.
 - When a change I asked for is committed on a non-default feature branch and its checks pass, push that branch and open its PR (or push to the PR it belongs to) without waiting for my OK, unless I said I want to review first. Never push to a default branch.
 - When you ask me to merge or decide on a PR, say concretely what changes for me once it's in: which file, command or page, and what I'd do there.
+- Before merging a PR or telling me what merging does, check every workflow that a push to the default branch starts, and name anything it publishes or deploys, such as a plugin readme that goes live with a new stable tag.
 
 ## Testing
 
